@@ -276,15 +276,15 @@ Identifier rules:
 
 #### 4.5.1 Error Codes
 
-| Code   | Name                    | Description                                                      | Recommended Action                                                                                              |
-| ------ | ----------------------- | ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `0x00` | Unknown Error           | Unspecified error condition                                      | Retry with different parameters or select alternative exit node                                                 |
-| `0x01` | No Slots Available      | Exit node has no available session slots                         | Retry after delay or select alternative exit node                                                               |
-| `0x02` | Busy                    | Exit node is temporarily busy processing requests                | Retry after brief exponential backoff delay                                                                     |
+| Code   | Name                    | Description                                                                                                                                                                                                | Recommended Action                                                                                              |
+| ------ | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `0x00` | Unknown Error           | Unspecified error condition                                                                                                                                                                                | Retry with different parameters or select alternative exit node                                                 |
+| `0x01` | No Slots Available      | Exit node has no available session slots                                                                                                                                                                   | Retry after delay or select alternative exit node                                                               |
+| `0x02` | Busy                    | Exit node is temporarily busy processing requests                                                                                                                                                          | Retry after brief exponential backoff delay                                                                     |
 | `0x03` | Unacceptable PIX Params | PIX is required, or the PIX parameters are not acceptable; after establishment: [RFC-0012](../RFC-0012-protocol-for-incentivization-of-exits/0012-protocol-for-incentivization-of-exits.md) Section 2.3.11 | Offer different PIX parameters or select alternative exit node                                                  |
-| `0x04` | Target Not Admitted     | Exit node does not serve the session target on the offered terms | Select alternative exit node                                                                                    |
-| `0x05` | Not Resumable           | Exit node cannot resume the session under this pseudonym         | Open a new session under a fresh pseudonym                                                                      |
-| `0x06` | Deposit Not Received    | A deposit owed for a PIX cycle was not received in time          | See [RFC-0012](../RFC-0012-protocol-for-incentivization-of-exits/0012-protocol-for-incentivization-of-exits.md) |
+| `0x04` | Target Not Admitted     | Exit node does not serve the session target on the offered terms                                                                                                                                           | Select alternative exit node                                                                                    |
+| `0x05` | Not Resumable           | Exit node cannot resume the session under this pseudonym                                                                                                                                                   | Open a new session under a fresh pseudonym                                                                      |
+| `0x06` | Deposit Not Received    | A deposit owed for a PIX cycle was not received in time                                                                                                                                                    | See [RFC-0012](../RFC-0012-protocol-for-incentivization-of-exits/0012-protocol-for-incentivization-of-exits.md) |
 
 - A receiver MUST interpret an unknown code as `0x00`.
 - Codes `0x03`, `0x04` and `0x05` are permanent: the entry node SHOULD NOT repeat the same request.
@@ -470,19 +470,19 @@ sequenceDiagram
 
 ### 4.11 Protocol Rules
 
-| Rule                            | Requirement Level | Description                                                                                                                                                                                                |
-| ------------------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Challenge Generation**        | MUST              | The first challenge under a pseudonym MUST be unpredictable (CSPRNG) and SHOULD leave room below 2^64 for increments; each later challenge under the same pseudonym MUST be greater than every earlier one |
-| **Pseudonym Match**             | MUST              | A receiver MUST drop a message whose session ID differs from the pseudonym of the packet that carries it (for a reply over a SURB, the pseudonym the SURB was issued under)                                |
-| **Byte Order**                  | MUST              | All multi-byte integer fields MUST use network byte order (big-endian)                                                                                                                                     |
-| **CBOR Encoding**               | MUST              | Session targets and session IDs MUST use CBOR encoding [02]                                                                                                                                                |
-| **Unknown Capabilities**        | MUST              | Senders MUST set unassigned capability bits to zero; receivers MUST ignore them                                                                                                                            |
-| **Unknown Codes**               | MUST              | Unknown message types MUST be dropped; unknown `SessionError` reasons MUST be read as `0x00`; unknown `KeepAlive` flag bits and Additional Data bits MUST be ignored                                       |
-| **SsaRequest Kind**             | MUST              | Exactly one of Commitments and MissingRuns is non-empty; DepositData MUST be empty on a retransmission request                                                                                             |
-| **Payload Limits**              | MUST              | Messages MUST fit within HOPR packet payload limits (see [RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md))                                                                        |
-| **PIX Commitment Proof**        | MUST              | `SsaCommit` messages MUST carry the commitment proof if and only if their coefficient index is `0`; the exit node MUST verify it before deriving an SSA deposit address                                    |
-| **PIX Parameter Echo**          | MUST              | `SsaRequest` `Params` MUST equal the PIX parameters the entry node advertised in `StartSession`; the entry node MUST reject the request otherwise                                                          |
-| **Establishment Timeout**       | SHOULD            | The establishment timeout SHOULD scale with path length (Section 4.10) |
+| Rule                      | Requirement Level | Description                                                                                                                                                                                                |
+| ------------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Challenge Generation**  | MUST              | The first challenge under a pseudonym MUST be unpredictable (CSPRNG) and SHOULD leave room below 2^64 for increments; each later challenge under the same pseudonym MUST be greater than every earlier one |
+| **Pseudonym Match**       | MUST              | A receiver MUST drop a message whose session ID differs from the pseudonym of the packet that carries it (for a reply over a SURB, the pseudonym the SURB was issued under)                                |
+| **Byte Order**            | MUST              | All multi-byte integer fields MUST use network byte order (big-endian)                                                                                                                                     |
+| **CBOR Encoding**         | MUST              | Session targets and session IDs MUST use CBOR encoding [02]                                                                                                                                                |
+| **Unknown Capabilities**  | MUST              | Senders MUST set unassigned capability bits to zero; receivers MUST ignore them                                                                                                                            |
+| **Unknown Codes**         | MUST              | Unknown message types MUST be dropped; unknown `SessionError` reasons MUST be read as `0x00`; unknown `KeepAlive` flag bits and Additional Data bits MUST be ignored                                       |
+| **SsaRequest Kind**       | MUST              | Exactly one of Commitments and MissingRuns is non-empty; DepositData MUST be empty on a retransmission request                                                                                             |
+| **Payload Limits**        | MUST              | Messages MUST fit within HOPR packet payload limits (see [RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md))                                                                        |
+| **PIX Commitment Proof**  | MUST              | `SsaCommit` messages MUST carry the commitment proof if and only if their coefficient index is `0`; the exit node MUST verify it before deriving an SSA deposit address                                    |
+| **PIX Parameter Echo**    | MUST              | `SsaRequest` `Params` MUST equal the PIX parameters the entry node advertised in `StartSession`; the entry node MUST reject the request otherwise                                                          |
+| **Establishment Timeout** | SHOULD            | The establishment timeout SHOULD scale with path length (Section 4.10)                                                                                                                                     |
 
 ### 4.12 Example Message Exchanges
 
@@ -660,13 +660,13 @@ Exit node:
 
 ### 5.1 CBOR Encoding
 
-- Targets and session IDs are CBOR [02], so that their encodings can change without changing the message layout; a HOPR session ID is a 10-byte
-  byte string (Appendix 1).
+- Targets and session IDs are CBOR [02], so that their encodings can change without changing the message layout; a HOPR session ID is a 10-byte byte
+  string (Appendix 1).
 
 ### 5.2 Challenge-Response Design
 
-- The challenge correlates replies with requests and names the session instance it opens; it increases per pseudonym, so that a delayed request
-  cannot take over a newer instance (Section 4.14).
+- The challenge correlates replies with requests and names the session instance it opens; it increases per pseudonym, so that a delayed request cannot
+  take over a newer instance (Section 4.14).
 
 ### 5.3 Capability Negotiation
 
