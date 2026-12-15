@@ -11,8 +11,7 @@
 - **Related Links:** [RFC-0002](../RFC-0002-mixnet-keywords/0002-mixnet-keywords.md),
   [RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md), [RFC-0005](../RFC-0005-proof-of-relay/0005-proof-of-relay.md),
   [RFC-0006](../RFC-0006-hopr-mixer/0006-hopr-mixer.md), [RFC-0007](../RFC-0007-economic-reward-system/0007-economic-reward-system.md),
-  [RFC-0008](../RFC-0008-session-protocol/0008-session-protocol.md),
-  [RFC-0009](../RFC-0009-session-start-protocol/0009-session-start-protocol.md),
+  [RFC-0008](../RFC-0008-session-protocol/0008-session-protocol.md), [RFC-0009](../RFC-0009-session-start-protocol/0009-session-start-protocol.md),
   [RFC-0010](../RFC-0010-automatic-path-discovery/0010-automatic-path-discovery.md),
   [RFC-0011](../RFC-0011-application-protocol/0011-application-protocol.md),
   [RFC-0012](../RFC-0012-protocol-for-incentivization-of-exits/0012-protocol-for-incentivization-of-exits.md),
@@ -253,9 +252,9 @@ The HOPR protocol provides multiple integration points to support various applic
 
 ## 6. Update Log
 
-- v1.1.0 (2026-12-15): Path selection now refers to RFC-0014. Added Exit incentives via PIX (RFC-0012) to §4.3 and §5.2.4. §5.2.2 no
-  longer claims slashing; an undelivered packet's ticket cannot be redeemed. §5.2.3 is generic: independent random per-packet delays. Follows hoprnet
-  master 85566e47e2.
+- v1.1.0 (2026-12-15): Path selection now refers to RFC-0014. Added Exit incentives via PIX (RFC-0012) to §4.3 and §5.2.4. §5.2.2 no longer claims
+  slashing; an undelivered packet's ticket cannot be redeemed. §5.2.3 is generic: independent random per-packet delays. Follows hoprnet master
+  85566e47e2.
 
 ## 7. References
 

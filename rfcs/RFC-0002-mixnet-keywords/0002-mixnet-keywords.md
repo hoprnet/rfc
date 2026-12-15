@@ -42,8 +42,8 @@ The terminology defined in this document serves as the authoritative reference f
 
 - **Destination**: the node that receives a message sent through the mixnet. Also referred to as "receiver" in some contexts [02, 03].
 
-- **Entry node**: the node that starts a Session ([RFC-0009](../RFC-0009-session-start-protocol/0009-session-start-protocol.md)) and sends its
-  forward packets.
+- **Entry node**: the node that starts a Session ([RFC-0009](../RFC-0009-session-start-protocol/0009-session-start-protocol.md)) and sends its forward
+  packets.
 
 - **Exit node**: the node that accepts an Entry node's Session and is the destination of its forward packets; it acts on the Entry's behalf and sends
   replies over the Entry's SURBs.
@@ -97,8 +97,8 @@ The terminology defined in this document serves as the authoritative reference f
 
 - **Reply message**: a packet that is sent along the return path. Also referred to as "reply packet".
 
-- **Pseudonym**: a random identifier that stands in for the sender's identity; the packet header carries it to the destination, and replies over
-  the sender's SURBs carry the same pseudonym. An Entry node keeps one pseudonym for the whole life of a Session
+- **Pseudonym**: a random identifier that stands in for the sender's identity; the packet header carries it to the destination, and replies over the
+  sender's SURBs carry the same pseudonym. An Entry node keeps one pseudonym for the whole life of a Session
   ([RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md)).
 
 - **SURB** (**single-use reply block**): a return-path header that the sender builds for its pseudonym and sends inside a forward packet, letting the
