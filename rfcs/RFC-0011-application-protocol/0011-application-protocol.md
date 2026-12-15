@@ -5,8 +5,8 @@
 - **Status:** Finalised
 - **Author(s):** Lukas Pohanka (@NumberFour8)
 - **Created:** 2025-08-22
-- **Updated:** 2025-10-27
-- **Version:** v1.0.0 (Finalised)
+- **Updated:** 2026-12-15
+- **Version:** v2.0.0 (Finalised)
 - **Supersedes:** none
 - **Related Links:** [RFC-0002](../RFC-0002-mixnet-keywords/0002-mixnet-keywords.md),
   [RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md), [RFC-0008](../RFC-0008-session-protocol/0008-session-protocol.md),
@@ -32,8 +32,8 @@ data transport. Without a standardised method to distinguish between these proto
 intended for specific purposes. The application layer protocol solves this by providing a lightweight tagging mechanism similar to port numbers in
 TCP/UDP, enabling protocol multiplexing over the fixed-size HOPR packet format.
 
-Additionally, the protocol provides a bidirectional signalling mechanism through flag bits, allowing the packet layer and upper layers to exchange
-control information (such as SURB availability notifications) without requiring separate packet types.
+The protocol also defines the SURB signals that a node replying over SURBs sends in the `signals` field of the HOPR packet
+([RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md)).
 
 ## 3. Terminology
 
@@ -57,72 +57,97 @@ The application layer protocol serves two primary purposes:
 
 1. **Protocol multiplexing**: enabling a node to distinguish between different upper-layer protocols and dispatch packets to the appropriate protocol
    handlers based on protocol tags
-2. **Inter-layer signalling**: providing a bidirectional communication channel for control signals between the HOPR packet protocol and upper-layer
-   protocols through flag bits (e.g., SURB availability notifications)
+2. **SURB signals**: defining the `signals` values of the HOPR packet protocol that report the SURB stock of a node replying over SURBs (Appendix 1)
 
 ## 5. Specification
 
-The application layer protocol acts as a wrapper for arbitrary upper-layer `data`, adding a `Tag` that identifies the upper-layer protocol type:
+The application layer protocol wraps upper-layer `data` with a `Tag` that identifies the upper-layer protocol:
 
 ```
 ApplicationData {
-	tag: Tag,           // 64-bit protocol identifier
+	tag: Tag,             // 64-bit protocol identifier
 	data: [u8; <length>]  // Variable-length protocol data
-	flags: u8           // Control flags for inter-layer signalling
 }
 ```
 
 **Tag structure:**
 
-The `Tag` MUST be represented by 64 bits, with the following structure:
+The `Tag` MUST be represented by 64 bits:
 
-- The 3 most significant bits MUST always be set to 0 in the current version (reserved for future use)
-- The remaining 61 bits represent a unique identifier for the upper-layer protocol
-
-This design provides 2^61 (approximately 2.3 × 10^18) possible protocol identifiers whilst reserving space for future protocol versioning or
-extensions.
+- The 3 most significant bits are reserved for future use. Senders MUST set them to 0, and receivers MUST ignore them.
+- The remaining 61 bits identify the upper-layer protocol, giving 2^61 (approximately 2.3 × 10^18) tags.
 
 **Protocol tag allocation:**
 
-The `Tag` space is divided into ranges for different purposes:
+The `Tag` space is divided into ranges, so that core HOPR protocols have well-known tags:
 
-- `0x0000000000000000`: reserved for the probing protocol (path discovery, see
-  [RFC-0010](../RFC-0010-automatic-path-discovery/0010-automatic-path-discovery.md))
-- `0x0000000000000001`: reserved for the session start protocol (session establishment, see
-  [RFC-0009](../RFC-0009-session-start-protocol/0009-session-start-protocol.md))
-- `0x0000000000000002` – `0x000000000000000d`: available for user-defined protocols (12 tags)
-- `0x000000000000000e`: catch-all for unknown or experimental protocols
-- `0x000000000000000f` – `0x1fffffffffffffff`: reserved for the session protocol (approximately 2^61 - 15 tags, see
-  [RFC-0008](../RFC-0008-session-protocol/0008-session-protocol.md))
+| Tag | Use |
+| --- | --- |
+| `0x0000000000000000` | immediate-neighbour ping/pong only ([RFC-0010](../RFC-0010-automatic-path-discovery/0010-automatic-path-discovery.md)) |
+| `0x0000000000000001` | Session Start protocol ([RFC-0009](../RFC-0009-session-start-protocol/0009-session-start-protocol.md)) |
+| `0x0000000000000002` | Session data protocol ([RFC-0008](../RFC-0008-session-protocol/0008-session-protocol.md)), all Sessions |
+| `0x0000000000000003` – `0x000000000000000e` | reserved, unassigned |
+| `0x000000000000000f` | catch-all for unknown or experimental protocols |
+| `0x0000000000000010` – `0x000000000000ffff` | node-internal |
+| `0x0000000000010000` – `0x1fffffffffffffff` | user-defined |
 
-This allocation ensures that core HOPR protocols have well-known identifiers whilst providing space for custom protocols and future extensions.
+- Senders MUST NOT use the reserved tags `0x03`–`0x0e`. Receivers MUST treat a received tag in this range as `0x0f`.
+- All Sessions use tag `0x02`. Receivers MUST assign Session data to a Session by the pseudonym of the packet that carries it
+  ([RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md)), which is the Session ID
+  ([RFC-0009](../RFC-0009-session-start-protocol/0009-session-start-protocol.md)), not by tag.
+- Node-internal tags carry traffic that a node sends to itself, such as its loopback path probes and cover traffic; the block is reserved so that
+  remote traffic is not mistaken for a node's own probes:
+  - Each node assigns its node-internal tags locally.
+  - Applications MUST NOT use node-internal tags.
+  - A receiver MAY drop a packet that carries a node-internal tag it does not expect.
 
 ### 5.1 Wire format encoding
 
 The individual fields of `ApplicationData` MUST be encoded in the following order:
 
 1. `tag`: unsigned 8 bytes, big-endian order, the 3 most significant bits MUST be cleared
-2. `data`: opaque bytes, the length MUST be at most the size of the HOPR protocol packet, the upper layer protocol SHALL be responsible for the
-   framing
-3. `field`: MUST NOT be serialised, it is a transient, implementation-local, per-packet field
+2. `data`: opaque bytes, the upper layer protocol SHALL be responsible for the framing
 
-The upper layer protocol MAY use the 4 most significant bits in `flags` to pass arbitrary signalling to the HOPR packet protocol. Conversely, the HOPR
-packet protocol MAY use the 4 least significant bits in `flags` to pass arbitrary signalling to the upper-layer protocol.
+Length rules:
 
-The interpretation of `flags` is entirely implementation specific and MAY be ignored by either side.
+- The encoded `ApplicationData` is the user payload of one HOPR packet with the padding removed
+  ([RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md)); it carries no length field.
+- The encoded `tag` plus `data` MUST be 8 to 3246 bytes; receivers MUST drop it otherwise.
+- `data` MAY be empty and MUST NOT exceed 3238 bytes.
+- A packet that carries `k` SURBs leaves at most `3246 - 402·k` bytes for `tag` plus `data`.
+
+There is no flags field on the wire. SURB signals travel in the `signals` field of the HOPR packet; Appendix 1 lists their values.
 
 ## 6. Appendix 1
 
-### HOPR packet protocol signals in the current implementation
+### SURB signals
 
-The version 1 of the HOPR packet protocol (as in [RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md)) MAY currently pass the
-following signals to the upper-layer protocol:
+The 4-bit `signals` field of the HOPR packet ([RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md)) takes these values:
 
-1. `0x01`: SURB distress signal. Indicates that the level of SURBs at the counterparty has gone below a certain pre-defined threshold.
-2. `0x03`: Out of SURBs signal. Indicates that the received packet has used the last SURB available to the sender.
+| Value | Name          | Meaning                                                                         |
+| ----- | ------------- | ------------------------------------------------------------------------------- |
+| `0x0` | none          | no signal                                                                       |
+| `0x1` | SURB distress | the sender's SURB stock for this pseudonym is below its distress threshold      |
+| `0x3` | Out of SURBs  | the packet used the sender's last SURB for this pseudonym; implies `0x1`        |
 
-It is OPTIONAL for any upper-layer protocol to react to these signals if they are passed to them.
+- Any other value makes the packet invalid; the receiver MUST reject it.
+- Senders MUST set `signals` to `0x0` on packets that are not sent over a SURB.
+- A node sending a packet over a SURB SHOULD set `signals` from the number `n` of SURBs it still holds for that pseudonym after taking this one:
+  `0x3` if `n = 0`, `0x1` if `1 ≤ n < threshold`, `0x0` otherwise.
+- The distress threshold is local (RECOMMENDED value 500 SURBs).
+- A receiver that tests for distress MUST also treat `0x3` as distress.
+- It is OPTIONAL for any upper-layer protocol to react to these signals.
 
-## 7. References
+## 7. Update Log
+
+- v2.0.0 (2026-12-15): The document now follows hoprnet master 85566e47e2.
+  - Tags: `0x00` covers immediate-neighbour ping/pong only; `0x02` carries all Sessions, told apart by the packet pseudonym; `0x03`–`0x0e`
+    reserved; `0x0f` catch-all; `0x10`–`0xffff` node-internal; user-defined tags start at `0x10000`.
+  - Receivers ignore the 3 most significant tag bits and read `0x03`–`0x0e` as `0x0f`.
+  - Removed the local `flags` field; signals are the RFC-0004 `signals` values, set only on packets sent over SURBs.
+  - Added length bounds: 8 to 3246 bytes, `data` at most 3238 bytes.
+  - The byte layout is unchanged; the protocol has no wire version field.
+
+## 8. References
 
 [01] Bradner, S. (1997). [Key words for use in RFCs to Indicate Requirement Levels](https://datatracker.ietf.org/doc/html/rfc2119). _IETF RFC 2119_.
