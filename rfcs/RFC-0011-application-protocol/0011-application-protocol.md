@@ -81,15 +81,15 @@ The `Tag` MUST be represented by 64 bits:
 
 The `Tag` space is divided into ranges, so that core HOPR protocols have well-known tags:
 
-| Tag | Use |
-| --- | --- |
-| `0x0000000000000000` | immediate-neighbour ping/pong only ([RFC-0010](../RFC-0010-automatic-path-discovery/0010-automatic-path-discovery.md)) |
-| `0x0000000000000001` | Session Start protocol ([RFC-0009](../RFC-0009-session-start-protocol/0009-session-start-protocol.md)) |
-| `0x0000000000000002` | Session data protocol ([RFC-0008](../RFC-0008-session-protocol/0008-session-protocol.md)), all Sessions |
-| `0x0000000000000003` – `0x000000000000000e` | reserved, unassigned |
-| `0x000000000000000f` | catch-all for unknown or experimental protocols |
-| `0x0000000000000010` – `0x000000000000ffff` | node-internal |
-| `0x0000000000010000` – `0x1fffffffffffffff` | user-defined |
+| Tag                                         | Use                                                                                                                    |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `0x0000000000000000`                        | immediate-neighbour ping/pong only ([RFC-0010](../RFC-0010-automatic-path-discovery/0010-automatic-path-discovery.md)) |
+| `0x0000000000000001`                        | Session Start protocol ([RFC-0009](../RFC-0009-session-start-protocol/0009-session-start-protocol.md))                 |
+| `0x0000000000000002`                        | Session data protocol ([RFC-0008](../RFC-0008-session-protocol/0008-session-protocol.md)), all Sessions                |
+| `0x0000000000000003` – `0x000000000000000e` | reserved, unassigned                                                                                                   |
+| `0x000000000000000f`                        | catch-all for unknown or experimental protocols                                                                        |
+| `0x0000000000000010` – `0x000000000000ffff` | node-internal                                                                                                          |
+| `0x0000000000010000` – `0x1fffffffffffffff` | user-defined                                                                                                           |
 
 - Senders MUST NOT use the reserved tags `0x03`–`0x0e`. Receivers MUST treat a received tag in this range as `0x0f`.
 - All Sessions use tag `0x02`. Receivers MUST assign Session data to a Session by the pseudonym of the packet that carries it
@@ -124,16 +124,16 @@ There is no flags field on the wire. SURB signals travel in the `signals` field 
 
 The 4-bit `signals` field of the HOPR packet ([RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md)) takes these values:
 
-| Value | Name          | Meaning                                                                         |
-| ----- | ------------- | ------------------------------------------------------------------------------- |
-| `0x0` | none          | no signal                                                                       |
-| `0x1` | SURB distress | the sender's SURB stock for this pseudonym is below its distress threshold      |
-| `0x3` | Out of SURBs  | the packet used the sender's last SURB for this pseudonym; implies `0x1`        |
+| Value | Name          | Meaning                                                                    |
+| ----- | ------------- | -------------------------------------------------------------------------- |
+| `0x0` | none          | no signal                                                                  |
+| `0x1` | SURB distress | the sender's SURB stock for this pseudonym is below its distress threshold |
+| `0x3` | Out of SURBs  | the packet used the sender's last SURB for this pseudonym; implies `0x1`   |
 
 - Any other value makes the packet invalid, and the receiver rejects it as RFC-0004 requires.
 - Senders MUST set `signals` to `0x0` on packets that are not sent over a SURB.
-- A node sending a packet over a SURB SHOULD set `signals` from the number `n` of SURBs it still holds for that pseudonym after taking this one:
-  `0x3` if `n = 0`, `0x1` if `1 ≤ n < threshold`, `0x0` otherwise.
+- A node sending a packet over a SURB SHOULD set `signals` from the number `n` of SURBs it still holds for that pseudonym after taking this one: `0x3`
+  if `n = 0`, `0x1` if `1 ≤ n < threshold`, `0x0` otherwise.
 - The distress threshold is local (RECOMMENDED value 500 SURBs).
 - A receiver that tests for distress MUST also treat `0x3` as distress.
 - It is OPTIONAL for any upper-layer protocol to react to these signals.
@@ -141,8 +141,8 @@ The 4-bit `signals` field of the HOPR packet ([RFC-0004](../RFC-0004-hopr-packet
 ## 7. Update Log
 
 - v2.0.0 (2026-12-15): The document now follows hoprnet master 85566e47e2.
-  - Tags: `0x00` covers immediate-neighbour ping/pong only; `0x02` carries all Sessions, told apart by the packet pseudonym; `0x03`–`0x0e`
-    reserved; `0x0f` catch-all; `0x10`–`0xffff` node-internal; user-defined tags start at `0x10000`.
+  - Tags: `0x00` covers immediate-neighbour ping/pong only; `0x02` carries all Sessions, told apart by the packet pseudonym; `0x03`–`0x0e` reserved;
+    `0x0f` catch-all; `0x10`–`0xffff` node-internal; user-defined tags start at `0x10000`.
   - Receivers ignore the 3 most significant tag bits and read `0x03`–`0x0e` as `0x0f`.
   - Removed the local `flags` field; signals are the RFC-0004 `signals` values, set only on packets sent over SURBs.
   - Added length bounds: 8 to 3246 bytes, `data` at most 3238 bytes.
