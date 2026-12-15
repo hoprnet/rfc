@@ -294,7 +294,7 @@ Mechanism (per agreement `i`: a non-zero u32 assigned by the Exit, strictly incr
    then rows `r ≥ 1` a block of polynomials at a time (full-matrix mode only).
 3. `PoK_i` is a Schnorr proof of knowledge of `s = Σ_u T_i_u_0`: `R = r·BP`, `c = HS(P||i||EntryCommitment_i||R, "", "HASH_SSA_COMMITMENT_PROOF")`,
    `z = r + c·s` (fresh `r` per proof); `B` checks `z·BP = R + c·EntryCommitment_i` with the first proof received, and terminates on failure.
-4. Both compute `SSA_i = EntryCommitment_i + ExitCommitment_i`. `A` allocates only after sending the whole commitment; `B` terminates if the
+4. Both compute `SSA_i = EntryCommitment_i + ExitCommitment_i`. `A` allocates only after sending the whole commitment; `B` SHOULD terminate if the
    allocation does not appear by its deposit deadline.
 5. `A` attaches one `EncryptedShare_i_u { i: u32, u: u16, E_y }` to each SURB, `t+1+surplus` per polynomial, all shares of `SSA_i` before any of a
    later SSA: `x = HS(SenderKey, P||i||u, "HASH_SSA_POLY_SHARE_SCALAR")` (never 0), `y = T_i_u(x)`, `E_y = E(iv, k, y)` with
@@ -313,16 +313,21 @@ Quota: `B` serves `m·(t+1+surplus)` packets per `SSA_i`, i.e. `Q = m·(t+1+surp
 on a share-carrying SURB counts, including the Exit's own keep-alive fill. `B` MUST refuse a Session whose dimensions it cannot reconstruct or for which
 no batch size `n` puts `n·Q` in its range.
 
-Batches and successors (§2.3.8–2.3.10): `B` requests the next batch no earlier than `⌈0.85·m⌉` polynomials of the current batch's last SSA recovered
-(protocol floor); at most two live batches. `A` admits a successor only after emitting `E_min` shares of its last SSA and receiving at least
-`max(1, ⌊μ − 4σ⌋)` packets from `B` (binomial bound at the tolerated share loss `L`); otherwise it drops the request silently. Repeats are idempotent
-(no new commitment or allocation; commitments re-sent after 3 s); `B` re-sends unanswered requests (opening twice, successors every 3 s). `B` asks
-for missing commitment runs after 3 s of quiet; `A` re-sends identical commitments and proof, at most 8 times per SSA. A resume (RFC-0009
-`SessionResumed`) keeps the PIX state of `P`; on `NotResumable` `A` forgets it and changes pseudonym. Errors: `UnacceptablePixParams`, `Busy`,
-`DepositNotReceived`, `Unknown`. Timers (SHOULD): commitment 20 s and deposit 60 s (× batch size), recovery idle 60 s, share silence 360 s,
-hard limit 4 h, 10 000 packets before funding, 2 048 without progress.
+Batches, successors and resume (§2.3.8–2.3.12):
 
-HOPR instantiation (Appendices 1–2): BabyJubJub (secp256k1 alternative, fixed at build time, not interoperable), BLAKE3-256, IETF ChaCha20,
+- A batch holds `n ≤ 2` SSAs; at most two batches are live.
+- `B` requests the next batch no earlier than `⌈0.85·m⌉` polynomials of the current batch's last SSA recovered (protocol floor).
+- `A` admits a successor only after emitting `E_min` shares of its last SSA and receiving at least `max(1, ⌊μ − 4σ⌋)` packets from `B` (binomial
+  bound at the tolerated share loss `L`); otherwise it drops the request silently.
+- Repeats are idempotent: no new commitment or allocation; commitments are re-sent after 3 s. `B` re-sends unanswered requests (opening twice,
+  successors every 3 s).
+- `B` asks for missing commitment runs after 3 s of quiet; `A` re-sends identical commitments and proof, at most 8 times per SSA.
+- A resume (RFC-0009 `SessionResumed`) keeps the PIX state of `P`; on `NotResumable` `A` forgets it and changes pseudonym.
+- Errors: `UnacceptablePixParams`, `Busy`, `DepositNotReceived`, `Unknown`, `NotResumable`.
+- Timers (SHOULD): commitment 20 s and deposit 60 s (× batch size), recovery idle 60 s, share silence 360 s, hard limit 4 h, 10 000 packets before
+  funding, 2 048 without progress.
+
+HOPR instantiation (Appendices 1–2): BabyJubJub (secp256k1 alternative, fixed at build time, not interoperable), BLAKE3-256, IETF ChaCha20 (counter 0),
 `KDF(c,k,s) = blake3_derive_key(c, k || s)` read for 44 bytes `iv(12) || k(32)`, HS via RFC 9380 `expand_message_xmd` with BLAKE3 (DST = suite ID
 `BabyJubJub_XMD:BLAKE3_SSWU_RO_` || tag, `L = 32`, reduced modulo the group order). Scalars and points 32 bytes (points 33 on secp256k1), `PoK` 64
 bytes (65), `EncryptedShare` 38 bytes. Defaults `m = 4096` (1–16192), `t+1 = 32` (2–255), `surplus = 79` (derived: fewest surplus shares for 99 %
