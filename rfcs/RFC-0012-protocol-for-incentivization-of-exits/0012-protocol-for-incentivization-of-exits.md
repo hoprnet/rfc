@@ -88,18 +88,18 @@ The PIX protocol aims to fulfil the following goals:
 
 An instantiation of PIX fixes:
 
-| Symbol                                 | Meaning                                                                                                                       |
-| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `C`, `F`                               | a curve over the finite field `F` with a large-order (sub)group whose Diffie-Hellman problem has at least 128-bit security     |
-| `BP`                                   | the generator of that (sub)group                                                                                              |
-| `EncodedPoint`                         | the wire encoding of a group element; SHOULD be compact (compressed)                                                         |
-| `P[x, t]`                              | a polynomial of degree `t` over `F` in `x`                                                                                    |
-| `H`                                    | a fixed-size cryptographic hash function                                                                                      |
-| `E(iv, k, m)`, `D(iv, k, m)`           | symmetric encryption and decryption of `m` under key `k` and IV `iv`                                                         |
-| `KDF(c, k, s)`                         | key derivation from high-entropy key material `k`, context string `c` and optional salt `s`, expanded to the output size      |
-| `HS(m, d, t)`                          | hash to a field element of `F` from message `m`, binding data `d` (MAY be empty) and domain-separation tag `t`                |
-| `PoK(x, X, d)`, `PoKVerify(PoK, X, d)` | non-interactive proof of knowledge of `x` with `X = x * BP`, bound to `d`, and its verification (Section 2.3.3.1)             |
-| `W`                                    | the privacy pool (Section 2.2)                                                                                                |
+| Symbol                                 | Meaning                                                                                                                    |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `C`, `F`                               | a curve over the finite field `F` with a large-order (sub)group whose Diffie-Hellman problem has at least 128-bit security |
+| `BP`                                   | the generator of that (sub)group                                                                                           |
+| `EncodedPoint`                         | the wire encoding of a group element; SHOULD be compact (compressed)                                                       |
+| `P[x, t]`                              | a polynomial of degree `t` over `F` in `x`                                                                                 |
+| `H`                                    | a fixed-size cryptographic hash function                                                                                   |
+| `E(iv, k, m)`, `D(iv, k, m)`           | symmetric encryption and decryption of `m` under key `k` and IV `iv`                                                       |
+| `KDF(c, k, s)`                         | key derivation from high-entropy key material `k`, context string `c` and optional salt `s`, expanded to the output size   |
+| `HS(m, d, t)`                          | hash to a field element of `F` from message `m`, binding data `d` (MAY be empty) and domain-separation tag `t`             |
+| `PoK(x, X, d)`, `PoKVerify(PoK, X, d)` | non-interactive proof of knowledge of `x` with `X = x * BP`, bound to `d`, and its verification (Section 2.3.3.1)          |
+| `W`                                    | the privacy pool (Section 2.2)                                                                                             |
 
 PIX runs between the Entry node `A` (client), the Exit node `B` (server) and `W`, to meet the goals of Section 1.3. `A` and `B` are HOPR nodes
 (RFC-0002).
@@ -252,8 +252,8 @@ Once it has checked the request (Section 2.3.1 step 3), `A`:
    (CSPRNG), and stores them under `P`;
 2. commits to each constant term: `M_i_0_u = T_i_u_0 * BP`. Only constant terms are committed to (other coefficients: Appendix 5).
 
-Share validity is checked per polynomial after interpolation, by opening `M_i_0_u` (Section 2.3.6); a faulty share is detected only after `t+1`
-shares of its polynomial and cannot be singled out.
+Share validity is checked per polynomial after interpolation, by opening `M_i_0_u` (Section 2.3.6); a faulty share is detected only after `t+1` shares
+of its polynomial and cannot be singled out.
 
 ```
 struct EntryCommitment_i {
@@ -395,8 +395,8 @@ The `m`, `t+1` and `surplus` values of Section 2.3.2 constitute a _quota_ of dat
 - `B` needs `t+1` distinct valid shares for each of the `m` polynomials before it can compute `SSA_Priv_i`, so it has to use at least `m*(t+1)`
   share-carrying SURBs.
 - `A` emits its `surplus` shares whether or not any are lost, so `B` serves `m * (t+1+surplus)` packets per `SSA_i`.
-- The quota in bytes is `Q = m * (t+1+surplus) * U`, where `U = 1452` is the number of bytes each packet counts for in the quota, a constant of
-  this protocol.
+- The quota in bytes is `Q = m * (t+1+surplus) * U`, where `U = 1452` is the number of bytes each packet counts for in the quota, a constant of this
+  protocol.
 - Every packet `B` sends to `A` over a share-carrying SURB uses up one packet of the quota, including fill: fill completes a funded SSA when the
   application sends too little.
 - `B` MAY send fill while it holds share-carrying SURBs of a funded SSA.
@@ -471,8 +471,8 @@ request unchanged:
 - When a Session is resumed (RFC-0009 `SessionResumed`), both parties keep the PIX state of `P` and continue it. `B` sends no new opening request; its
   next request is the successor of the batches already committed.
 - `B` resumes only under the same `params` and batch size as the original Session.
-- `A` MUST forget the PIX state of `P` and continue under a new pseudonym when `B` refuses a resume (`NotResumable`), when the resume is answered
-  with a fresh Session, or when `A` lacks its committed indices or its polynomial state for `P`; in the last two cases `A` MUST also close with
+- `A` MUST forget the PIX state of `P` and continue under a new pseudonym when `B` refuses a resume (`NotResumable`), when the resume is answered with
+  a fresh Session, or when `A` lacks its committed indices or its polynomial state for `P`; in the last two cases `A` MUST also close with
   `NotResumable`.
 
 ### 2.3.11 Error signalling
@@ -658,7 +658,7 @@ Curvy pool. The zero-knowledge circuits and the note hash are part of Curvy and 
 - a faulty share is detected after `t+1` shares of its polynomial.
 
 **Worked example of `E_min`.** The HOPR Entry emits the shares of the front SSA round-robin, in index order, over a window of `W` polynomials, where
-`W` is 512 or the number of unexhausted polynomials of the front SSA if fewer. It drops a polynomial after its `t+1+surplus`-th share. With
+`W` is 512 or the number of polynomials of the front SSA with shares left, if fewer. It drops a polynomial after its `t+1+surplus`-th share. With
 `N = ceil(0.85 * m)`, `W0 = min(512, m)`, `J = floor((N - 1) / W0) * W0` and `W1 = min(W0, m - J)`:
 
 ```

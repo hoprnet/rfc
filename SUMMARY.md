@@ -323,8 +323,8 @@ Batches, successors and resume (§2.3.8–2.3.12):
 - Repeats are idempotent: no new commitment or allocation; commitments are re-sent after 3 s. `B` re-sends unanswered requests (opening twice,
   successors every 3 s).
 - `B` asks for missing commitment runs after 3 s of quiet; `A` re-sends identical commitments and proof, at most 8 times per SSA.
-- A resume (RFC-0009 `SessionResumed`) keeps the PIX state of `P`. If `B` refuses it (`NotResumable`), answers with a fresh Session, or `A` lacks
-  its state, `A` forgets the state and changes pseudonym, closing with `NotResumable` in the last two cases.
+- A resume (RFC-0009 `SessionResumed`) keeps the PIX state of `P`. If `B` refuses it (`NotResumable`), answers with a fresh Session, or `A` lacks its
+  state, `A` forgets the state and changes pseudonym, closing with `NotResumable` in the last two cases.
 - Errors: `UnacceptablePixParams`, `Busy`, `DepositNotReceived`, `Unknown`, `NotResumable`.
 - Timers (SHOULD): commitment 20 s and deposit 60 s (× batch size), recovery idle 60 s, share silence 360 s, hard limit 4 h, 10 000 packets before
   funding, 2 048 without progress.
