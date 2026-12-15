@@ -184,8 +184,8 @@ The protocol follows to perform the first `SSA_Agreement_1` between `A` and `B`:
    - a) check that every polynomial index is below `m` (the degree is not observable and is taken from `params`);
    - b) check that every commitment decodes to a point of the large order (sub)group of `C` and is not the identity element;
    - c) once all `m` constant terms are in, compute `EntryCommitment_i = M_i_0_0 + M_i_0_1 + ... + M_i_0_(m-1)` and verify
-     `PoKVerify(PoK_i, EntryCommitment_i, P || i)`; if it fails or no `PoK_i` was received, `B` MUST NOT derive a deposit address for `SSA_i` and
-     MUST terminate the Session;
+     `PoKVerify(PoK_i, EntryCommitment_i, P || i)`; if it fails or no `PoK_i` was received, `B` MUST NOT derive a deposit address for `SSA_i` and MUST
+     terminate the Session;
    - d) create `SSA_i = EntryCommitment_i + ExitCommitment_i`;
    - e) store `A`'s pseudonym `P` and the commitments `M_i_0_u`;
    - f) await the allocation to `SSA_i` (`NotifyDeposit`).
@@ -193,21 +193,21 @@ The protocol follows to perform the first `SSA_Agreement_1` between `A` and `B`:
    On a failure of a) or b), `B` MUST discard the message and continue: a retransmission (Section 2.3.9) can still deliver a valid one, and step 7
    applies.
 
-`B` MAY withhold service until the allocation in step 8f is observed, or serve a bounded amount before it (Section 2.3.12). `B` SHOULD terminate
-the Session if the allocation is not observed by the deposit deadline (Section 2.3.12).
+`B` MAY withhold service until the allocation in step 8f is observed, or serve a bounded amount before it (Section 2.3.12). `B` SHOULD terminate the
+Session if the allocation is not observed by the deposit deadline (Section 2.3.12).
 
 The communication between `A` (with pseudonym `P`) and `B` continues as specified in the HOPR protocol (RFC-0004), with these additional rules:
 
-- While `A` has shares left, it MUST attach one `EncryptedShare_i_u` to each SURB it sends to `B` under `P` (Section 2.3.4), `t+1+surplus` shares
-  for each `u = 0..m`.
+- While `A` has shares left, it MUST attach one `EncryptedShare_i_u` to each SURB it sends to `B` under `P` (Section 2.3.4), `t+1+surplus` shares for
+  each `u = 0..m`.
 - `A` MUST emit all `m*(t+1+surplus)` shares of `SSA_i` before any share of a later SSA. `B` MAY terminate the Session if `A` does not (Appendix 2).
 - When `B` sends a packet to `A`, it MUST use a SURB of `P` that carries an `EncryptedShare_i_u` if it holds one, and SHOULD use such SURBs oldest
   first.
 - Once the first relayer of the return path acknowledges the packet, `B` decrypts `EncryptedShare_i_u` into `Share_i_u` (Section 2.3.5).
-- `B` MUST validate every `Share_i_u` as in Sections 2.3.5 and 2.3.6. On a termination for a failed check, `B` stops fill to `P`; it need not
-  discard the SURBs of `P`.
-- Once `B` holds `t+1` distinct shares for some `i` and `u`, it MAY turn them into `SSA_Priv_i_u` (Section
-  2.3.6). Shares are distinct when their `x` values differ; a repeated `x` MUST be discarded.
+- `B` MUST validate every `Share_i_u` as in Sections 2.3.5 and 2.3.6. On a termination for a failed check, `B` stops fill to `P`; it need not discard
+  the SURBs of `P`.
+- Once `B` holds `t+1` distinct shares for some `i` and `u`, it MAY turn them into `SSA_Priv_i_u` (Section 2.3.6). Shares are distinct when their `x`
+  values differ; a repeated `x` MUST be discarded.
 - Once `SSA_Priv_i_u` is recovered for each `u = 0..m`, `B` computes `SSA_Priv_i = b_i + SSA_Priv_i_0 + SSA_Priv_i_1 + ... + SSA_Priv_i_(m-1)`.
 - `B` MAY compute `PkPoP_SSA_i` from `SSA_Priv_i` and perform `Withdraw(SSA_i, PkPoP_SSA_i, WithdrawalAddress)` with `W`.
 - `B` SHOULD request `SSA_(i+1)` before `SSA_i` is recovered, under the rules of Section 2.3.8, so that the commitment exchange overlaps the tail of
@@ -233,8 +233,8 @@ Index rules:
 
 The number of polynomials `m`, the shares per polynomial `t+1` and the surplus shares per polynomial `surplus` (Section 2.3.4) are proposed by the
 Entry at Session start (Appendix 2). The Exit either accepts them or refuses the Session (Section 2.3.7). The Exit MUST echo the accepted values
-unchanged in every `ExitCommitmentRequest`, and the Entry MUST terminate the Session if they differ from what it proposed. An implementation MAY impose
-tighter bounds than the field widths below (see Appendix 1).
+unchanged in every `ExitCommitmentRequest`, and the Entry MUST terminate the Session if they differ from what it proposed. An implementation MAY
+impose tighter bounds than the field widths below (see Appendix 1).
 
 The values are packed into a 32-bit unsigned integer `params`:
 
@@ -274,10 +274,10 @@ The Entry generates `m` polynomials, each of degree `t` with (`t+1`) random coef
 agreement), The entire j-th polynomial of i-th SSA agreement is then `T_i_j[x] = T_i_j_0 + T_i_j_1 * x + ... + T_i_j_t * x^t`. Entry node stores these
 polynomials also indexed by pseudonym `P`
 
-The Entry commits to the constant term of each polynomial: `M_i_0_u = T_i_u_0 * BP` for `u = 0..m`. Validity of the shares is checked per
-polynomial after interpolation, by opening `M_i_0_u` (Section 2.3.6); a faulty share is detected only after `t+1` shares of its polynomial and
-cannot be singled out. Commitments to the other coefficients are not needed: the incentive is protected by `PoK_i` (Section 2.3.3.1) and the
-interpolation, and the Exit is the sole reconstructing party.
+The Entry commits to the constant term of each polynomial: `M_i_0_u = T_i_u_0 * BP` for `u = 0..m`. Validity of the shares is checked per polynomial
+after interpolation, by opening `M_i_0_u` (Section 2.3.6); a faulty share is detected only after `t+1` shares of its polynomial and cannot be singled
+out. Commitments to the other coefficients are not needed: the incentive is protected by `PoK_i` (Section 2.3.3.1) and the interpolation, and the Exit
+is the sole reconstructing party.
 
 ```
 struct EntryCommitment_i {
@@ -388,9 +388,9 @@ EncryptedShare_i_u {
 }
 ```
 
-The `EncryptedShare_i_u` is attached as additional recipient data (after `PoRValues` in the SURB, RFC-0004) to the corresponding SURB, with
-individual members encoded in the given order. Every SURB carries such a slot; a SURB without a share carries it zeroed, so its `i` is 0. Only `E_y`
-is encrypted; `i` and `u` travel in the clear, as the Exit needs them before it holds `ack_secret`.
+The `EncryptedShare_i_u` is attached as additional recipient data (after `PoRValues` in the SURB, RFC-0004) to the corresponding SURB, with individual
+members encoded in the given order. Every SURB carries such a slot; a SURB without a share carries it zeroed, so its `i` is 0. Only `E_y` is
+encrypted; `i` and `u` travel in the clear, as the Exit needs them before it holds `ack_secret`.
 
 ### 2.3.5 `EncryptedShare_i` decryption and verification
 
@@ -402,14 +402,14 @@ carried no share.
 3. `B` derives `(iv, k)` as in Section 2.3.4 and computes `Share_i_u = D(iv, k, E_y)`.
 4. `B` MUST check the share:
 
-| Check | Rule                                                                                                 | On failure                                    |
-| ----- | ---------------------------------------------------------------------------------------------------- | --------------------------------------------- |
-| 1     | `i` names an SSA `B` requested under `P` that is live or the most recently recovered one              | ignore the share                              |
-| 2     | `EntryCommitment_i` is complete and accepted (Section 2.3.1, step 8)                                 | retain the share until it is, then check it   |
-| 3     | `0 <= u < m`                                                                                         | terminate the Session                         |
-| 4     | `x` is not zero                                                                                      | terminate the Session                         |
-| 5     | `y` is the canonical encoding of an element of `F`; `y = 0` is valid                                 | terminate the Session                         |
-| 6     | no share with the same `x` was accepted for this `i` and `u`                                         | discard the share                             |
+| Check | Rule                                                                                     | On failure                                  |
+| ----- | ---------------------------------------------------------------------------------------- | ------------------------------------------- |
+| 1     | `i` names an SSA `B` requested under `P` that is live or the most recently recovered one | ignore the share                            |
+| 2     | `EntryCommitment_i` is complete and accepted (Section 2.3.1, step 8)                     | retain the share until it is, then check it |
+| 3     | `0 <= u < m`                                                                             | terminate the Session                       |
+| 4     | `x` is not zero                                                                          | terminate the Session                       |
+| 5     | `y` is the canonical encoding of an element of `F`; `y = 0` is valid                     | terminate the Session                       |
+| 6     | no share with the same `x` was accepted for this `i` and `u`                             | discard the share                           |
 
 Checks 3 to 5 apply to every share, including one that arrives after its polynomial was recovered.
 
@@ -505,8 +505,8 @@ request unchanged:
 - `A` answers with `EntryCommitment_i_0` messages carrying the same commitments and the same `PoK_i` as the original. `A` MUST NOT generate new
   commitments or allocate again.
 - `A` MAY refuse to answer more than 8 retransmission requests per SSA (RECOMMENDED limit). A request that selects nothing still counts.
-- `B` MUST accept a re-delivered commitment identical to the one it holds as a no-op. A different commitment for a filled slot MUST be discarded
-  with its message, and the Session continues.
+- `B` MUST accept a re-delivered commitment identical to the one it holds as a no-op. A different commitment for a filled slot MUST be discarded with
+  its message, and the Session continues.
 - Retransmission requests are not subject to the admission rule of Section 2.3.8.
 
 ### 2.3.10 Pseudonym continuity and resume
@@ -525,29 +525,29 @@ request unchanged:
 
 PIX uses these RFC-0009 `SessionError` codes:
 
-| Sender | Code                        | When                                                                                                                    |
-| ------ | --------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Sender | Code                        | When                                                                                                                         |
+| ------ | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | `B`    | `UnacceptablePixParams` (3) | refusing an offer: invalid `params`, a foreign curve, a quota outside its range, a 0-hop return path; no `Data_i` for an SSA |
-| `B`    | `Busy` (2)                  | `W` did not produce `Data_i` in time                                                                                    |
-| `B`    | `DepositNotReceived` (6)    | the allocation was not observed by the deposit deadline                                                                 |
-| `B`    | `Unknown` (0)               | any other PIX termination: a failed check, a failed `PoK_i`, a commitment deadline, shares served out of order           |
-| `A`    | `UnacceptablePixParams` (3) | `A` terminates on a request it refuses (Section 2.3.1 step 3, Section 2.3.8)                                            |
-| both   | `NotResumable` (5)          | Section 2.3.10                                                                                                          |
+| `B`    | `Busy` (2)                  | `W` did not produce `Data_i` in time                                                                                         |
+| `B`    | `DepositNotReceived` (6)    | the allocation was not observed by the deposit deadline                                                                      |
+| `B`    | `Unknown` (0)               | any other PIX termination: a failed check, a failed `PoK_i`, a commitment deadline, shares served out of order               |
+| `A`    | `UnacceptablePixParams` (3) | `A` terminates on a request it refuses (Section 2.3.1 step 3, Section 2.3.8)                                                 |
+| both   | `NotResumable` (5)          | Section 2.3.10                                                                                                               |
 
 ### 2.3.12 Timers and limits
 
 `B` SHOULD enforce these limits; `n` is the batch size:
 
-| Limit                    | Rule                                                                                                     | RECOMMENDED value                         |
-| ------------------------ | -------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
-| Commitment deadline      | terminate if `EntryCommitment_i` is not complete within `n` times this after the request                 | 20 s                                      |
-| Deposit deadline         | terminate (`DepositNotReceived`) if `SSA_i` is not funded within `n` times this after `B` derived it     | 60 s                                      |
-| Recovery idle            | terminate if a funded SSA receives no share for this long while `B` serves packets; re-armed otherwise   | 60 s                                      |
-| Share silence            | where `B` sends fill: terminate if the funded front SSA receives no share for this long                  | 360 s                                     |
-| Recovery hard limit      | terminate if an SSA is not recovered within this after it became the front SSA                           | 4 h                                       |
-| Service before funding   | serve at most this many packets while the front SSA is not funded                                        | 10 000 packets                            |
-| Service without progress | stop serving after this many packets without a share arriving for the funded front SSA                   | 2 048 packets                             |
-| Re-sends and re-requests | Sections 2.3.8 and 2.3.9                                                                                 | 3 s; opening request: 2 re-sends          |
+| Limit                    | Rule                                                                                                   | RECOMMENDED value                |
+| ------------------------ | ------------------------------------------------------------------------------------------------------ | -------------------------------- |
+| Commitment deadline      | terminate if `EntryCommitment_i` is not complete within `n` times this after the request               | 20 s                             |
+| Deposit deadline         | terminate (`DepositNotReceived`) if `SSA_i` is not funded within `n` times this after `B` derived it   | 60 s                             |
+| Recovery idle            | terminate if a funded SSA receives no share for this long while `B` serves packets; re-armed otherwise | 60 s                             |
+| Share silence            | where `B` sends fill: terminate if the funded front SSA receives no share for this long                | 360 s                            |
+| Recovery hard limit      | terminate if an SSA is not recovered within this after it became the front SSA                         | 4 h                              |
+| Service before funding   | serve at most this many packets while the front SSA is not funded                                      | 10 000 packets                   |
+| Service without progress | stop serving after this many packets without a share arriving for the funded front SSA                 | 2 048 packets                    |
+| Re-sends and re-requests | Sections 2.3.8 and 2.3.9                                                                               | 3 s; opening request: 2 re-sends |
 
 `A` SHOULD apply the 3 s repeat grace of Section 2.3.8 and MAY apply the retransmission limit of Section 2.3.9 (8 per SSA).
 
@@ -633,8 +633,8 @@ Implementation limits and defaults:
 | `t+1` (shares per polynomial)             | 32                      | 2 .. 255        |
 | `surplus` (surplus shares per polynomial) | 79 (derived, see below) | 0 .. 255        |
 
-Default `surplus`: the smallest value, at most 255, for which an SSA of `m` polynomials recovers with probability at least 0.99 when each share is lost
-independently with probability 0.5:
+Default `surplus`: the smallest value, at most 255, for which an SSA of `m` polynomials recovers with probability at least 0.99 when each share is
+lost independently with probability 0.5:
 
 ```
 F(s, l)  = P[ Binomial(t+1+s, 1-l) < t+1 ]        // one polynomial falls short
@@ -664,8 +664,8 @@ The HOPR instantiation makes these choices, in the terms of Section 2.3:
   comes from the Entry.
 - **Failure tolerance: zero.** The Exit terminates the Session on the first failed check (Sections 2.3.5 and 2.3.6).
 - **Batches.** `n <= 2`: the Entry refuses a larger batch. The Exit uses the smallest `n` with `n * Q` inside its quota range.
-- **Early recovery threshold.** The Exit requests the next batch once 85 % of the polynomials of the last SSA of the current batch are recovered
-  (the floor of Section 2.3.8; an operator MAY raise it).
+- **Early recovery threshold.** The Exit requests the next batch once 85 % of the polynomials of the last SSA of the current batch are recovered (the
+  floor of Section 2.3.8; an operator MAY raise it).
 - **Tolerated share loss `L`** (Section 2.3.8): the largest `l` with `rec(surplus, l) >= 0.99` (Appendix 1), found by bisection to 2^-60.
 - **Out-of-order check.** The Exit terminates the Session (`Unknown`) when more than 25 % of the useful shares received since the front SSA took the
   front belong to other SSAs, judged once at least 16 384 useful shares have arrived.
@@ -675,20 +675,20 @@ The HOPR instantiation makes these choices, in the terms of Section 2.3:
 The privacy pool `W` (Section 2.2) MAY be realised by the Curvy shielded pool, with `C` = BabyJubJub (Appendix 1). This appendix describes the HOPR
 Curvy pool. The zero-knowledge circuits and the note hash are part of Curvy and are not verified here.
 
-| `W` operation   | Curvy realisation                                                                                                                       |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `Deposit`       | `A` shields tokens (wxHOPR on Gnosis) from its Safe into the pool, as funding notes owned by `A`'s pool identity.                       |
+| `W` operation   | Curvy realisation                                                                                                                                                        |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Deposit`       | `A` shields tokens (wxHOPR on Gnosis) from its Safe into the pool, as funding notes owned by `A`'s pool identity.                                                        |
 | `DepositData`   | `B` mints a scan identity `(K, V)` per `(P, i)`: `K` a compressed secp256k1 point (33 bytes), `V` a compressed BN254 G1 point (32 bytes). `Data_i = K \|\| V`, 65 bytes. |
-| `Allocate`      | `A` spends funding notes in a zero-knowledge proof and creates a note owned by `SSA_i` (the BabyJubJub point), sealed for `(K, V)`.      |
-| `NotifyDeposit` | `B` finds the note with its view secret. A note counts once it is committed to the notes tree and final; the notes of `SSA_i` add up.    |
-| `Withdraw`      | `B` proves knowledge of `SSA_Priv_i` in a zero-knowledge proof and sends all notes of `SSA_i` to an Ethereum address.                   |
+| `Allocate`      | `A` spends funding notes in a zero-knowledge proof and creates a note owned by `SSA_i` (the BabyJubJub point), sealed for `(K, V)`.                                      |
+| `NotifyDeposit` | `B` finds the note with its view secret. A note counts once it is committed to the notes tree and final; the notes of `SSA_i` add up.                                    |
+| `Withdraw`      | `B` proves knowledge of `SSA_Priv_i` in a zero-knowledge proof and sends all notes of `SSA_i` to an Ethereum address.                                                    |
 
 - On chain a note shows its id, the encrypted amount and token, an ephemeral key and a view tag; a spend publishes the `nullifier` of each note. The
   note id binds the owner to a per-note shared secret.
 - Proofs are made by the pool client. A relayer MAY submit them, so the node does not appear as a transaction sender; a shield from the Safe is a
   public transaction.
-- `B` keeps the view secret of `(K, V)` until it has withdrawn. The scan identity lets `B` find a note before it holds `SSA_Priv_i`; only
-  `SSA_Priv_i` can spend it.
+- `B` keeps the view secret of `(K, V)` until it has withdrawn. The scan identity lets `B` find a note before it holds `SSA_Priv_i`; only `SSA_Priv_i`
+  can spend it.
 - `A` allocates once per `(P, i)`. `B` sums every note of `SSA_i` and withdraws them together; a note arriving after the withdrawal is lost.
 - The funds always leave the pool to an Ethereum address (HOPR: the node's Safe); they are not moved to another note. Several SSAs are withdrawn in
   separate transactions.
@@ -704,9 +704,10 @@ Curvy pool. The zero-knowledge circuits and the note hash are part of Curvy and 
 - interpolation is `O(t^2)` field operations per polynomial, `m * (t+1) * t` in total, far cheaper than group operations;
 - a faulty share is detected after `t+1` shares of its polynomial.
 
-**Worked example of `E_min`.** The HOPR Entry emits the shares of the front SSA round-robin over a window of `min(512, polynomials of the front SSA
-not yet exhausted)` polynomials, in index order, and drops a polynomial after its `t+1+surplus`-th share. With `N = ceil(0.85 * m)`,
-`W0 = min(512, m)`, `J = floor((N - 1) / W0) * W0` and `W1 = min(W0, m - J)`:
+**Worked example of `E_min`.** The HOPR Entry emits the shares of the front SSA round-robin over a window of
+`min(512, polynomials of the front SSA
+not yet exhausted)` polynomials, in index order, and drops a polynomial after its `t+1+surplus`-th share. With
+`N = ceil(0.85 * m)`, `W0 = min(512, m)`, `J = floor((N - 1) / W0) * W0` and `W1 = min(W0, m - J)`:
 
 ```
 E_min = J * (t+1+surplus) + t * W1 + (N - J)
@@ -716,24 +717,24 @@ At the defaults: `N = 3482`, `J = 3072`, `W1 = 512`, so `E_min = 3072 * 111 + 31
 
 **Figures at the HOPR defaults** (`m = 4096`, `t+1 = 32`, `surplus = 79`, BabyJubJub):
 
-| Figure                                                              | Value                                      |
-| ------------------------------------------------------------------- | ------------------------------------------ |
-| Packets per SSA, `E`                                                | 454 656                                    |
-| Quota `Q`                                                           | 660 160 512 bytes ≈ 629.6 MiB              |
-| Exit quota range                                                    | `Q / 4 ..= Q`, ≈ 157.4 to 629.6 MiB        |
-| Exit batch size `n`                                                 | 1 (configurable up to 9; Entries accept 2) |
-| Constant-term commitments per SSA                                   | 4096, ≈ 131 KB                             |
-| Tolerated share loss `L`                                            | ≈ 0.503                                    |
-| `E_min`                                                             | 357 274 shares (78.6 % of `E`)             |
-| `R` for the first successor (`w = 1`)                               | 176 411 packets (38.8 % of `E`)            |
-| Share of the measured packets the Exit can withhold (`1 - R / T`)   | ≈ 50.6 %                                   |
+| Figure                                                            | Value                                      |
+| ----------------------------------------------------------------- | ------------------------------------------ |
+| Packets per SSA, `E`                                              | 454 656                                    |
+| Quota `Q`                                                         | 660 160 512 bytes ≈ 629.6 MiB              |
+| Exit quota range                                                  | `Q / 4 ..= Q`, ≈ 157.4 to 629.6 MiB        |
+| Exit batch size `n`                                               | 1 (configurable up to 9; Entries accept 2) |
+| Constant-term commitments per SSA                                 | 4096, ≈ 131 KB                             |
+| Tolerated share loss `L`                                          | ≈ 0.503                                    |
+| `E_min`                                                           | 357 274 shares (78.6 % of `E`)             |
+| `R` for the first successor (`w = 1`)                             | 176 411 packets (38.8 % of `E`)            |
+| Share of the measured packets the Exit can withhold (`1 - R / T`) | ≈ 50.6 %                                   |
 
 **Detection latency.** A corrupt share is detected when its polynomial reaches `t+1` shares. Under the HOPR emission order that is at most
 `(t+1) * 512 = 16 384` packets into the polynomial's window. A dishonest Entry can place the corrupt polynomial in the last window of an SSA; it has
 then funded the SSA and forfeits it.
 
-**Commitment lifetimes (HOPR).** The Exit discards an incomplete `EntryCommitment_i` after 2 minutes, and an SSA's reconstruction state after
-30 minutes without an acknowledged share.
+**Commitment lifetimes (HOPR).** The Exit discards an incomplete `EntryCommitment_i` after 2 minutes, and an SSA's reconstruction state after 30
+minutes without an acknowledged share.
 
 # Appendix 5 (informative)
 
@@ -753,10 +754,10 @@ announce it, so both parties would have to agree on it out of band.
   its polynomial, so a surplus share can take its place. `B` MAY tolerate an implementation-chosen number of failures and MUST terminate beyond it.
 - Only checked shares count toward `t+1`, and the opening of Section 2.3.6 is then implied and MAY be skipped.
 
-| Mode          | Commitments    | Share validity                                 | A faulty share                                                             |
-| ------------- | -------------- | ---------------------------------------------- | -------------------------------------------------------------------------- |
-| Full-matrix   | `m * (t+1)`    | each share on arrival                          | rejected alone and replaced by a surplus share                             |
-| Constant-term | `m`            | per polynomial, after interpolation (2.3.6)    | detected only after `t+1` shares of its polynomial; cannot be singled out |
+| Mode          | Commitments | Share validity                              | A faulty share                                                            |
+| ------------- | ----------- | ------------------------------------------- | ------------------------------------------------------------------------- |
+| Full-matrix   | `m * (t+1)` | each share on arrival                       | rejected alone and replaced by a surplus share                            |
+| Constant-term | `m`         | per polynomial, after interpolation (2.3.6) | detected only after `t+1` shares of its polynomial; cannot be singled out |
 
 - Constant-term mode cuts the commitment transfer, storage and ingest by a factor of `t+1` and removes per-share group arithmetic.
 - Both modes satisfy the goals of Section 1.3.

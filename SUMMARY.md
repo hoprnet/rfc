@@ -277,18 +277,18 @@ Two reader's notes on §4.2, neither of them RFC text:
 
 Fills the "destination earns nothing" gap for Exit nodes serving Entry traffic. Entities: Entry `A` (client), Exit `B` (server), privacy pool `W`
 (`Deposit`, `DepositData`, `Allocate`, `NotifyDeposit`, `Withdraw`; MUST hide depositor and allocator from withdrawer). `A` deposits ahead of time.
-The binding is an RFC-0009 Session with `UsePIX`; its Session ID is `A`'s 10-byte pseudonym `P`, and all PIX state is kept per `P`. `SsaRequest`
-and `SsaCommit` (§5.2) carry the exchange. The quota price is not on the wire; both sides must agree on it before `A` allocates.
+The binding is an RFC-0009 Session with `UsePIX`; its Session ID is `A`'s 10-byte pseudonym `P`, and all PIX state is kept per `P`. `SsaRequest` and
+`SsaCommit` (§5.2) carry the exchange. The quota price is not on the wire; both sides must agree on it before `A` allocates.
 
 Parameters are **proposed by the Entry** in the `StartSession` PIX parameters word `suite (bits 31–30) | m (29–16) | t+1 (15–8) | surplus (7–0)`
 (suite `0` BabyJubJub, `1` secp256k1). The Exit accepts them unchanged and echoes them in every `SsaRequest` (the Entry terminates on a mismatch), or
 refuses the Session (`UnacceptablePixParams`). The return path MUST have ≥ 1 hop; a share on a 0-hop SURB is ignored.
 
-Mechanism (per agreement `i`: a non-zero u32 assigned by the Exit, strictly increasing for new SSAs, consecutive from 1 recommended; `i = 0` marks
-"no share"):
+Mechanism (per agreement `i`: a non-zero u32 assigned by the Exit, strictly increasing for new SSAs, consecutive from 1 recommended; `i = 0` marks "no
+share"):
 
-1. `B` picks scalar `b_i` and sends `ExitCommitmentRequest` (`SsaRequest`) with `params`, a batch of `(i, ExitCommitment_i = b_i·BP, Data_i)`
-   entries, `Data_i` being opaque pool data.
+1. `B` picks scalar `b_i` and sends `ExitCommitmentRequest` (`SsaRequest`) with `params`, a batch of `(i, ExitCommitment_i = b_i·BP, Data_i)` entries,
+   `Data_i` being opaque pool data.
 2. `A` checks the request (subgroup, not identity, `params`, admission rule), builds `m` random degree-`t` polynomials `T_i_u` and sends
    `EntryCommitment_i` (`SsaCommit` messages, `r = 0`) with constant-term commitments `M_i_0_u = T_i_u_0·BP`, every message repeating the same
    `PoK_i`. `B` ignores `r ≠ 0`, and discards a commitment message that fails a check (bad index, invalid or identity point, a different commitment
@@ -310,15 +310,15 @@ Commitments: constant terms only (`m` per SSA); share validity is known per poly
 informative only (Appendix 5): not selectable on the wire, not implemented.
 
 Quota: `B` serves `m·(t+1+surplus)` packets per `SSA_i`, i.e. `Q = m·(t+1+surplus)·U` bytes with `U = 1452` B (Session MTU). Every Exit → Entry packet
-on a share-carrying SURB counts, including the Exit's own keep-alive fill. `B` MUST refuse a Session whose dimensions it cannot reconstruct or for which
-no batch size `n` puts `n·Q` in its range.
+on a share-carrying SURB counts, including the Exit's own keep-alive fill. `B` MUST refuse a Session whose dimensions it cannot reconstruct or for
+which no batch size `n` puts `n·Q` in its range.
 
 Batches, successors and resume (§2.3.8–2.3.12):
 
 - A batch holds `n ≤ 2` SSAs; at most two batches are live.
 - `B` requests the next batch no earlier than `⌈0.85·m⌉` polynomials of the current batch's last SSA recovered (protocol floor).
-- `A` admits a successor only after emitting `E_min` shares of its last SSA and receiving at least `max(1, ⌊μ − 4σ⌋)` packets from `B` (binomial
-  bound at the tolerated share loss `L`); otherwise it drops the request silently.
+- `A` admits a successor only after emitting `E_min` shares of its last SSA and receiving at least `max(1, ⌊μ − 4σ⌋)` packets from `B` (binomial bound
+  at the tolerated share loss `L`); otherwise it drops the request silently.
 - Repeats are idempotent: no new commitment or allocation; commitments are re-sent after 3 s. `B` re-sends unanswered requests (opening twice,
   successors every 3 s).
 - `B` asks for missing commitment runs after 3 s of quiet; `A` re-sends identical commitments and proof, at most 8 times per SSA.
@@ -327,13 +327,13 @@ Batches, successors and resume (§2.3.8–2.3.12):
 - Timers (SHOULD): commitment 20 s and deposit 60 s (× batch size), recovery idle 60 s, share silence 360 s, hard limit 4 h, 10 000 packets before
   funding, 2 048 without progress.
 
-HOPR instantiation (Appendices 1–2): BabyJubJub (secp256k1 alternative, fixed at build time, not interoperable), BLAKE3-256, IETF ChaCha20 (counter 0),
-`KDF(c,k,s) = blake3_derive_key(c, k || s)` read for 44 bytes `iv(12) || k(32)`, HS via RFC 9380 `expand_message_xmd` with BLAKE3 (DST = suite ID
+HOPR instantiation (Appendices 1–2): BabyJubJub (secp256k1 alternative, fixed at build time, not interoperable), BLAKE3-256, IETF ChaCha20 (counter
+0), `KDF(c,k,s) = blake3_derive_key(c, k || s)` read for 44 bytes `iv(12) || k(32)`, HS via RFC 9380 `expand_message_xmd` with BLAKE3 (DST = suite ID
 `BabyJubJub_XMD:BLAKE3_SSWU_RO_` || tag, `L = 32`, reduced modulo the group order). Scalars and points 32 bytes (points 33 on secp256k1), `PoK` 64
-bytes (65), `EncryptedShare` 38 bytes. Defaults `m = 4096` (1–16192), `t+1 = 32` (2–255), `surplus = 79` (derived: fewest surplus shares for 99 %
-SSA recovery at 50 % share loss): 454 656 packets ≈ 629.6 MiB per SSA; default Exit quota range ≈ 157.4–629.6 MiB. The Exit terminates on the
-first failed check, and when more than 25 % of ≥ 16 384 useful shares fall outside the front SSA. The Entry accepts at most 2 SSAs per request.
-Cost model, detection latency, commitment sizes (≈ 131 KB constant-term) and lifetimes are informative (Appendix 4).
+bytes (65), `EncryptedShare` 38 bytes. Defaults `m = 4096` (1–16192), `t+1 = 32` (2–255), `surplus = 79` (derived: fewest surplus shares for 99 % SSA
+recovery at 50 % share loss): 454 656 packets ≈ 629.6 MiB per SSA; default Exit quota range ≈ 157.4–629.6 MiB. The Exit terminates on the first failed
+check, and when more than 25 % of ≥ 16 384 useful shares fall outside the front SSA. The Entry accepts at most 2 SSAs per request. Cost model,
+detection latency, commitment sizes (≈ 131 KB constant-term) and lifetimes are informative (Appendix 4).
 
 Privacy pool (Appendix 3): `W` MAY be the Curvy shielded pool (BabyJubJub). `B` sends a 65-byte scan identity `(K, V)` per SSA as deposit data; `A`
 allocates a note owned by `SSA_i` and sealed for it; `B` counts committed, final notes and withdraws them with `SSA_Priv_i` to an Ethereum address.
