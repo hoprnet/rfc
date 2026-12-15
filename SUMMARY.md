@@ -112,33 +112,45 @@ for decrypting shares.
 
 ### 3.1 Payment channels (on-chain, HoprChannels contract)
 
-Unidirectional channel `A→B`: `{source, destination, balance: u96, ticket_index: u48, channel_epoch: u24, status}` with
-`channel_id = keccak256(f(P_A) || f(P_B))`, opened by `A` with `ticket_index = 0`, `channel_epoch = 1` and a balance between `MIN_USED_BALANCE` and
-`MAX_USED_BALANCE` (`1e-18` / `1e7` HOPR). States: `OPEN` → `PENDING_TO_CLOSE` (notice period `T_closure`, in block timestamps, for the destination to
-redeem) → `CLOSED` (balance reset, epoch incremented); the destination may also close unilaterally, forfeiting unclaimed tickets. At most one channel
-per direction; both directions may coexist. Curve: secp256k1; signatures ECDSA/ERC-2098 over EIP-712 ticket hashes.
+Unidirectional channel `A→B`: `{source, destination, balance: u96, ticket_index: u48, closure_time: u32, channel_epoch: u24, status}` with
+`channel_id = keccak256(addr_A || addr_B)` over the 20-byte addresses of the secp256k1 chain keys (each node's packet key is bound to its address
+on-chain). Status codes: `CLOSED` = 0, `OPEN` = 1, `PENDING_TO_CLOSE` = 2. Deposits lie between `MIN_USED_BALANCE` and `MAX_USED_BALANCE` (1 wei /
+10^25 wei). Funding a closed channel opens it, increments the epoch and resets `ticket_index` to 0, so a new channel starts at epoch 1. `OPEN` →
+`PENDING_TO_CLOSE` (notice period `T_closure`, in block timestamps; the destination can redeem until the source finalises) → `CLOSED` (balance
+refunded, `ticket_index` and `closure_time` reset, epoch kept); the destination may close at any time, forfeiting unredeemed tickets. At most one
+channel per direction; both directions may coexist.
 
 ### 3.2 Tickets
 
 ```text
-Ticket {
-  channel_id, amount: u96, index: u48, index_offset: u32,
-  encoded_win_prob: u56, channel_epoch: u24,
-  challenge: ECPoint,           // = (own_key + next_ack_key) * G
-  signature: ECDSASignature     // issuer's, over EIP-712 hash
+Ticket (132 bytes) {
+  counterparty: Address,        // recipient; no channel ID on the wire
+  amount: u96, index: u48, channel_epoch: u24, encoded_win_prob: u56,
+  challenge: ECPoint,           // 20 bytes, one-way encoding of (own_key + next_ack_key) * G
+  signature: ECDSASignature     // issuer's, ERC-2098, over the EIP-712-style ticket hash
 }
 ```
 
-`ECPoint` is a one-way encoding (last 20 bytes of `keccak256` of the uncompressed point). Payment is probabilistic: after acknowledgement, the relayer
-derives VRF values bound to its key and the ticket hash; the ticket _wins_ iff `luck = trunc_56(H(H_ticket || response || vrf_V)) < encoded_win_prob`.
-Winning tickets are redeemed on-chain (balance decreases by `amount`, `ticket_index := index + index_offset`). Sender funds hop 1 with
-`amount = packet_price × (n−1)` for `n−1` relays; each relayer verifies its ticket (signature, amount, epoch, issuer funds) and re-issues one for the
-next hop with the value typically reduced by one packet price; the final hop receives a zero-value, zero-probability ticket. **The destination of a
-packet earns nothing at the packet layer** (RFC-0004 defers final-hop incentivisation to RFC-0007) — this is the gap PIX (§7) fills.
+The verifier recomputes `channel_id` from the expected issuer and `counterparty`. The sender gives each ticket a unique index `≥ ticket_index`
+within the epoch; relays reject lower indices, should reject a repeated (issuer, epoch, index), and never require increasing indices. Values come from
+two on-chain oracles (ticket price, minimum winning probability): a ticket to the relay at path position `p` should be worth
+`(ticket_price / win_prob) × p`, and that relay requires at least `ticket_price × p`. The final hop gets a zero-value ticket (random challenge
+allowed) that it may ignore. **The destination of a packet earns nothing at the packet layer** (RFC-0004 defers final-hop incentivisation to
+RFC-0007) — this is the gap PIX (§7) fills.
+
+Acknowledgements are 96 bytes: half-key ‖ Ed25519 signature with the packet key, batched into RFC-0004 ack packets. No ack for packets that fail
+Sphinx decoding, ticket parsing or PoR pre-verification, nor for replays; a random ack when ticket validation or processing fails (duplicate index
+included); forwarded packets are acknowledged once handed to the next hop. Recommended timers: acks within 200 ms, unacknowledged tickets kept 30 s.
+
+After acknowledgement the relayer derives VRF values bound to its chain key and the ticket hash (one proof over the bases `B = HC(addr || H_ticket)`
+and `G`); the ticket _wins_ iff the first 7 bytes of `keccak256(H_ticket || V || response || signature)` ≤ `encoded_win_prob`. The channel ledger
+checks status, epoch, `index ≥ ticket_index`, balance, win, VRF and signature, then sets `ticket_index := index + 1` and moves `amount`; recipients
+redeem in ascending index order. Ticket aggregation no longer exists.
 
 PoR chain: for hop `i`, `challenge_i = (HS(SS_i, "HASH_KEY_OWN_KEY") + HS(SS_{i+1}, "HASH_KEY_ACK_KEY")) * G`. A relayer can only complete the
 challenge (and make its ticket redeemable) after the _next_ hop acknowledges — i.e. payment requires proof the packet was handed onward. SURBs carry
-`PoRValues` so reply packets are incentivised the same way, paid by the SURB creator's channels along the return path.
+the 54-byte `PoRValues` (path length ‖ first hint ‖ first challenge) so reply packets are incentivised the same way, starting from the replying
+node's channel to the first return relay.
 
 ## 4. Mixing (RFC-0006)
 

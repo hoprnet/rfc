@@ -5,31 +5,29 @@
 - **Status:** Finalised
 - **Author(s):** Lukas Pohanka (@NumberFour8), Qianchen Yu (@QYuQianchen)
 - **Created:** 2025-04-02
-- **Updated:** 2025-10-27
-- **Version:** v1.0.0 (Finalised)
+- **Updated:** 2026-12-15
+- **Version:** v2.0.0 (Finalised)
 - **Supersedes:** none
 - **Related Links:** [RFC-0002](../RFC-0002-mixnet-keywords/0002-mixnet-keywords.md),
-  [RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md)
+  [RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md),
+  [RFC-0012](../RFC-0012-protocol-for-incentivization-of-exits/0012-protocol-for-incentivization-of-exits.md)
 
 ## 1. Abstract
 
 This RFC describes the structures and protocol for establishing a Proof of Relay (PoR) for HOPR packets sent between two peers via a relay node. The
-PoR mechanism provides cryptographic proof that a relay node has successfully delivered a packet to its destination, which can then be used to claim
-payment for the relay service. This solves the fundamental challenge of incentivising relay nodes in a trustless manner whilst preserving sender
-anonymity.
+PoR mechanism provides cryptographic proof that a relay node has delivered a packet to the next hop, which can then be used to claim payment for the
+relay service. This solves the fundamental challenge of incentivising relay nodes in a trustless manner whilst preserving sender anonymity.
 
 ## 2. Motivation
 
-The Proof of Relay mechanism addresses the challenge of ensuring reliable packet delivery in a privacy-preserving mixnet with economic incentives.
-When a sender (peer A) uses node B as a relay to deliver a packet to destination node C, the mechanism establishes that:
+When a sender A sends a packet to C via relay B:
 
-1. Node A has cryptographic guarantees that node B delivered A's packet to node C
-2. After successful relaying to C, node B possesses a cryptographic proof of delivery
-3. Node B can use this proof to claim a reward from node A through a payment channel
-4. The identity of node A remains hidden from node C, preserving sender anonymity
+1. B can claim payment only after C acknowledges the packet (proof of relay).
+2. B claims the payment from the payment channel A -> B.
+3. A MAY verify B's acknowledgement as a signal that B received the packet (Section 5.5.3).
+4. The identity of A remains hidden from C.
 
-Without such a mechanism, relay nodes could claim payment without actually forwarding packets, or senders would have to trust relay nodes without
-verification. The PoR mechanism makes the payment conditional on proof of actual relay service, creating a trustless, incentive-compatible system.
+Payment is conditional on relaying, so neither party has to trust the other.
 
 ## 3. Terminology
 
@@ -52,13 +50,22 @@ In addition, this document defines the following proof-of-relay-specific terms:
   prevent replay attacks across different domains where the channel ledger may be deployed.
 - **Notice period (T_closure)**: the minimum elapsed time required for an outgoing channel to transition from the `PENDING_TO_CLOSE` state to the
   `CLOSED` state. This period allows relay nodes to claim pending rewards before channel closure.
+- **Chain key**: a node's key pair on the curve `E`, used for channels and tickets.
+- **Address**: the last 20 bytes of `H(X || Y)`, where `X || Y` are the big-endian coordinates of a chain public key.
+- **Packet key**: a node's key pair from [RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md), used for packet routing and
+  to sign acknowledgements.
+- **Channel ledger**: the on-chain contract (`HoprChannels`) that holds the channels and redeems tickets.
+- **Ticket price**: the network-wide price of relaying one packet, in wei, read from `currentTicketPrice()` of the `HoprTicketPriceOracle`
+  contract.
+- **Minimum winning probability**: the network-wide lowest accepted ticket winning probability, read as an encoded `u56` from `currentWinProb()` of
+  the `HoprWinningProbabilityOracle` contract.
 
 The above terms are formally defined in the following sections.
 
 ### 3.1. Cryptographic and security parameters
 
 This document uses certain cryptographic and mathematical terms. A security parameter `L` is defined, and corresponding cryptographic primitives are
-instantiated to achieve this security level. The specific instantiation for the current version of this protocol is provided in Appendix 1.
+instantiated to achieve this security level.
 
 The security parameter `L` SHALL NOT be less than 2^128, meaning the chosen cryptographic primitive instantiations SHALL provide at least 128 bits of
 security against known attacks.
@@ -79,98 +86,81 @@ The following cryptographic primitives are required:
 
 Nodes and clients MUST implement handling for each of the above to ensure compliance and fault tolerance within the HOPR PoR protocol.
 
-The concrete choices of the above cryptographic primitives for the implementation of version 1.0 are given in Appendix 1.
+The concrete choices of the above cryptographic primitives for this version are given in Appendix 1.
 
 ## 4. Payment channels
 
-Payment channels are the foundation of the HOPR incentive mechanism. They enable efficient micropayments between nodes without requiring a blockchain
-transaction for each packet relayed.
+Payment channels let nodes pay for relayed packets without a blockchain transaction per packet.
 
-Let A, B, and C be peers participating in the mixnet. Each node possesses its own private key (`Kpriv_A`, `Kpriv_B`, `Kpriv_C`) and the corresponding
-public key (`P_A`, `P_B`, `P_C`). Public keys are publicly exposed to enable packet routing and shared secret establishment.
+Keys:
 
-The public keys MUST be from an elliptic curve cryptosystem represented by elliptic curve `E`.
+- Each node has a packet key pair and a chain key pair.
+- Channels and tickets use chain keys and addresses; packets and acknowledgements use packet keys.
+- A node's packet key is bound to its address on-chain. Nodes MUST resolve a peer's address from its packet key through this binding.
 
-When node A wishes to communicate with node C using node B as a relay, node A opens a unidirectional payment channel with node B (denoted A -> B),
-depositing funds into this channel on-chain. The channel holds the current balance and additional state information shared between A and B, and funds
-flow strictly in the direction A -> B.
+Channels:
 
-MUST be strictly greater than 0 and strictly less than 2^96 (to fit within the ticket structure's amount field).
+- Node A opens a unidirectional channel A -> B by depositing funds on-chain; funds flow only from A to B.
+- There MUST NOT be more than one channel between A and B in a given direction. Channels A -> B and B -> A MAY exist simultaneously.
+- The channel ID of A -> B is `channel_id = H(addr_A || addr_B)`, where `addr_A` and `addr_B` are the 20-byte addresses of A and B. The order is
+  source first.
 
-There MUST NOT be more than one payment channel between any two nodes A and B in a given direction. Since channels are unidirectional, there MAY
-simultaneously exist both a channel A -> B and a channel B -> A.
+`ChannelStatus` values:
 
-Each channel has a unique, deterministic identifier: the channel ID. The channel ID for A -> B MUST be computed as: `channel_id = H(f(P_A)||f(P_B))`
-where `||` denotes byte-wise concatenation and `f` represents a deterministic encoding function for public keys (typically compressed EC point
-encoding). This construction is directional: the source node's public key appears first, followed by the destination node's public key.
+| Status             | Code |
+| ------------------ | ---- |
+| `CLOSED`           | 0    |
+| `OPEN`             | 1    |
+| `PENDING_TO_CLOSE` | 2    |
 
-Channels transition through three distinct lifecycle states:
-
-1. **OPEN**: the channel is active and can be used for packet relay payments
-2. **PENDING_TO_CLOSE**: the channel is in the process of closing; nodes can still claim pending rewards during the notice period
-3. **CLOSED**: the channel is permanently closed; no further operations are possible
-
-These states can be represented using the `ChannelStatus` enumeration:
-
-```
-ChannelStatus { OPEN, PENDING_TO_CLOSE, CLOSED }
-```
-
-There is a structure called `channel` that MUST contain at least the following fields:
-
-1. `source`: public key of the source node (A in this case)
-2. `destination`: public key of the destination node (beneficiary, B in this case)
-3. `balance` : an unsigned 96-bit integer
-4. `ticket_index`: an unsigned 48-bit integer
-5. `channel_epoch`: an unsigned 24-bit non-zero integer
-6. `status`: one of the `ChannelStatus` values
+The `channel` structure MUST contain at least the following fields:
 
 ```
 Channel {
-	source: [u8; |P_A|],
-	destination: [u8; |P_B|],
+	source: Address,          // 20 bytes
+	destination: Address,     // 20 bytes
 	balance: u96,
 	ticket_index: u48,
+	closure_time: u32,
 	channel_epoch: u24,
 	status: ChannelStatus
 }
 ```
 
-Such structure is sufficient to describe the payment channel A -> B.
+- `ticket_index`: the lowest index a ticket in this channel can still be redeemed with.
+- `closure_time`: block timestamp (seconds) after which the closure can be finalised; 0 unless the status is `PENDING_TO_CLOSE`.
+- `channel_epoch`: non-zero once the channel has been opened.
 
-Channels are uniquely identified by the `channel_id` above. The fixed‑length byte string returned by the function is called `ChannelId`.
+The fixed‑length byte string returned by the channel ID function is called `ChannelId`.
 
 ### 4.1. Payment channel life-cycle
 
-A payment channel between nodes A -> B MUST always be initiated by node A. It MUST be initialised with a non-zero `balance`, a `ticket_index` equal to
-`0`, `channel_epoch` equal to `1` and `status` equal to `Open`. To prevent spamming, the funding `balance` MUST be larger than `MIN_USED_BALANCE` and
-smaller than `MAX_USED_BALANCE`.
+Funding:
 
-In such state, the node A is allowed to communicate with node C via B and the node B can claim certain fixed amounts of `balance` to be paid out to it
-in return - as a reward for the relaying work. This will be described in the later sections.
+- A channel A -> B MUST always be initiated and funded by A.
+- Each deposit MUST be at least `MIN_USED_BALANCE` and at most `MAX_USED_BALANCE` (anti-spam).
+- Funding a `PENDING_TO_CLOSE` channel MUST fail.
+- Funding an `OPEN` channel adds the deposit to `balance`.
+- Funding a `CLOSED` (or never opened) channel adds the deposit, sets `status` to `OPEN`, increments `channel_epoch` by 1 and sets `ticket_index`
+  to 0. A new channel thus starts with `channel_epoch` 1 and `ticket_index` 0.
 
-At any point in time, the channel initiator A can initiate a closure of the channel A -> B. Such transition MUST change the `status` field to
-`PENDING_TO_CLOSE` and this change MUST be communicated to B. In such state, the node A MUST NOT be allowed to communicate with C via B, but B MUST be
-allowed to still claim any unclaimed rewards from the channel. However, B MUST NOT be allowed to claim any rewards after `T_closure` has elapsed since
-the transition to PENDING_TO_CLOSE. `T_closure` MUST be measured in block timestamps, and both parties MUST derive it from the same source.
+In the `OPEN` state, A MAY send packets via B, and B MAY redeem tickets issued by A (Section 6.2).
 
-After each claim is done by B, the `ticket_index` field MUST be incremented by 1, and such change MUST be communicated to both A and B. The increment
-MAY be done by an independent trusted third party supervising the reward claims.
+Closure:
 
-The initiator A SHALL transition the channel state to `CLOSED` (changing the `status` to `CLOSED`). Such transition MUST NOT be possible before
-`T_closure` has elapsed. The transition MUST be communicated to B. In such state, the node A MUST NOT be allowed to communicate with C via B, and B
-MUST NOT be allowed to claim any unclaimed rewards from the channel. The `balance` in the channel A -> B MUST be reset to `0` and its `channel_epoch`
-MUST be incremented by `1`.
-
-At any point in time when the channel is at the state other than `CLOSED`, the channel destination B MAY unilaterally transition the channel A -> B to
-state `CLOSED`. Node B SHALL claim unclaimed rewards before the state transition, because any unclaimed rewards become unclaimable after the state
-transition, resulting in a loss for node B. To prevent spamming, the reward amount MUST be larger than `MIN_USED_BALANCE` and smaller than
-`MAX_USED_BALANCE`.
+- A MAY initiate closure of an `OPEN` or `PENDING_TO_CLOSE` channel: `status` becomes `PENDING_TO_CLOSE` and `closure_time` becomes the current block
+  timestamp plus `T_closure`. Initiating again restarts the notice period.
+- In `PENDING_TO_CLOSE`, A MUST NOT issue new multi-hop tickets in the channel; B MAY still redeem tickets.
+- A MAY finalise the closure only in `PENDING_TO_CLOSE` and only once `closure_time` is earlier than the current block timestamp.
+- B MAY close the channel A -> B at any time while it is not `CLOSED`. B SHOULD redeem its tickets first: tickets unredeemed at closure are lost.
+- Closing (by finalisation or by B) sets `status` to `CLOSED`, `balance` to 0 (returned to A), `ticket_index` to 0 and `closure_time` to 0.
+  `channel_epoch` is unchanged.
+- `T_closure` MUST be measured in block timestamps, and both parties MUST derive it from the same source.
+- Every state change MUST be observable by both A and B.
 
 ## 5. Tickets
 
-Tickets are always created by a node that is the source (`A`) of an existing channel. It is created whenever `A` wishes to send a HOPR packet to a
-certain destination (`C`), while having the existing channel's destination (`B`) act as a relay.
+Tickets are created by the packet sender for the first hop and by each relay for the next hop.
 
 Their creation MAY happen at the same time as the HOPR packet, or MAY be precomputed in advance when usage of a certain path is known beforehand.
 
@@ -184,31 +174,28 @@ A ticket:
 
 ### 5.1. Ticket structure encoding
 
-The ticket has the following structure:
+The ticket is 132 bytes, its fields in this order:
 
 ```
 Ticket {
-	channel_id: ChannelId,
-	amount: u96,
-	index: u48,
-	index_offset: u32,
-	encoded_win_prob: u56,
-	channel_epoch: u24,
-	challenge: ECPoint,
-	signature: ECDSASignature
+	counterparty: Address,       // 20 bytes, address of the ticket recipient
+	amount: u96,                 // 12 bytes, in wei
+	index: u48,                  // 6 bytes
+	channel_epoch: u24,          // 3 bytes
+	encoded_win_prob: u56,       // 7 bytes
+	challenge: ECPoint,          // 20 bytes
+	signature: ECDSASignature    // 64 bytes
 }
 ```
 
-All multi-byte unsigned integers MUST use big-endian encoding when serialised.
+- All multi-byte unsigned integers MUST use big-endian encoding.
+- The ticket carries no channel ID. The recipient MUST compute `channel_id = H(addr_issuer || counterparty)`, where `addr_issuer` is the address of
+  the expected issuer.
+- A recipient MUST reject a ticket with `amount` >= 10^25.
+- `ECPoint` is a unique, one-way 20-byte encoding of a point on `E` (Appendix 1).
 
-The `ECPoint` is an encoding of an Elliptic curve point on the chosen curve `E` that corresponds to a cryptographic challenge. Such challenge is later
-solved by the ticket recipient once it forwards the attached packet to the next downstream node.
-
-The encoding (for serialization) of the `ECPoint` MUST be unique and MAY be irreversible, in the sense that the original elliptic point on the curve
-`E` is not recoverable, but the encoding uniquely identifies the said point.
-
-The `ECDSASignature` SHOULD use the [ERC-2098 encoding](https://eips.ethereum.org/EIPS/eip-2098), the public key recovery bit is stored in the most
-significant bit of the `s` value (which is guaranteed to be unused). Both `r` and `s` use big-endian encoding when serialised.
+The signature MUST be an ECDSA signature on `E` by the issuer's chain key, in the ERC-2098 compact encoding [05]: `r` and `s` are big-endian and the
+public key recovery bit is stored in the most significant bit of `s`.
 
 ```
 ECDSASignature {
@@ -217,394 +204,282 @@ ECDSASignature {
 }
 ```
 
-The ECDSA signature of the ticket MUST be computed over the [EIP‑712](https://eips.ethereum.org/EIPS/eip-712) hash `H_ticket` of the `ticket`
-typed-data using `domainSeparator` (`dst`):
+The signature MUST be computed over the EIP-712 [04] style hash `H_ticket`, using the `domainSeparator` (`dst`, Appendix 3):
 
 ```
-H_1 = H(channel_id || amount || index || index_offset || channel_epoch || encoded_win_prob || challenge)
-H_2 = H(0xfcb7796f00000000000000000000000000000000000000000000000000000000 || H_1)`
+H_1 = H(channel_id || amount || index || channel_epoch || encoded_win_prob || challenge)
+H_2 = H(0xeb13eb11 || 0x00 * 28 || H_1)
 H_ticket = H(0x1901 || dst || H_2)
 ```
 
-The `ticket` signature MUST be done over the same elliptic curve `E` using the private key of the ticket creator (issuer).
+- The fields in `H_1` use the encodings of the ticket; the input is 80 bytes.
+- `0xeb13eb11` is the selector of the channel ledger's `redeemTicket` function.
 
 ### 5.2. Construction of Proof-of-Relay (PoR) secrets
 
-This section uses terms defined in Section 2.2 in [RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md), namely the
-`SharedSecret_i` generated for the `i`-th node on the path (`i` ranges from 0 (sender node) up to `n` (destination node), i.e. `n` is equal to the
-path length). Note that for 0-hop path (a direct packet from sender to destination), `n` = 1.
+Notation:
 
-In the PoR mechanism, a cryptographic secret is established between relay nodes and their adjacent nodes on the route.
+- The path is the sender `S` followed by `N_1, …, N_n`. `N_n` is the destination; `N_1, …, N_{n-1}` are relays.
+- `n` MUST be between 1 and 4 (at most 3 relays). `n = 1` is a 0-hop packet.
+- `SharedSecret_i` is the secret `S` shares with `N_i` (see [RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md)).
+- For a return path, the SURB creator computes these values and the SURB carries `ProofOfRelayValues`; the node that uses the SURB acts as `S` in
+  Section 5.3.
 
-Upon packet creation, the sender node creates two structures:
-
-1. the list of `ProofOfRelayString_i` for each `i`-th node on the path for i > 0 up to `n-1`. For `n=1`, the list will be empty
-2. the `ProofOfRelayValues` structure
-
-Each `ProofOfRelayString_i` contains the `challenge` for the ticket for the `i+1`-th node and the `hint` value for the same node. The `hint` value is
-later used by the `i+1`-th node to validate that the `challenge` is not bogus, before it delivers the packet to the next hop.
-
-Due to this later verification, the `hint` MUST use an encoding useful for EC group computations on `E` (here denoted as `RawECPoint`).
+Structures:
 
 ```
-ProofOfRelayString_i {
-	challenge: ECPoint,
-	hint: RawECPoint
+ProofOfRelayValues {         // 54 bytes
+	path_len: u8,            // n
+	hint: RawECPoint,        // 33 bytes, hint_1
+	challenge: ECPoint       // 20 bytes, challenge_1
+}
+
+ProofOfRelayString_i {       // 53 bytes, for 1 <= i <= n-1
+	challenge: ECPoint,      // 20 bytes, challenge_{i+1}
+	hint: RawECPoint         // 33 bytes, hint_{i+1}
 }
 ```
 
-The `ProofOfRelayValues` structure contains the `challenge` and `hint` to the first relayer on the path, plus it MUST contain information about the
-path length. This information is later used to set the correct price of the first ticket.
-
-Path length MUST always be less than 4 (i.e. maximum 3 hops).
-
-```
-ProofOfRelayValues {
-	challenge: ECPoint,
-	hint: RawECPoint,
-	path_len: u8
-}
-```
+- `RawECPoint` is the compressed encoding of a point on `E` (Appendix 1).
+- `S` places `ProofOfRelayString_i` in the routing header for `N_i` (see
+  [RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md)).
+- `path_len` sets the value of the first ticket (Section 5.3).
 
 #### 5.2.1. Creation of Proof of Relay strings and values
 
-Let `HS` be the Hash to Field operation defined in [RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md) over the field of the
-chosen `E`.
+`HS(secret, tag)` is the hash-to-field function of Appendix 1. For each `i` from 1 to `n`:
 
-The generation process of `ProofOfRelayString_i` proceeds as follows for each `i` from 0 to `n-1`:
+1. `own_i = HS(SharedSecret_i, "HASH_KEY_OWN_KEY")`
+2. `ack_i = HS(SharedSecret_i, "HASH_KEY_ACK_KEY")`
+3. `hint_i = MUL(ack_i, G)`
+4. `challenge_i = MUL(own_i + ack_{i+1}, G)` encoded as `ECPoint` for `i < n`; `challenge_n` is 20 uniformly random bytes.
 
-1. The `SharedKey_i+1_ack` is derived from the shared secret (`SharedSecret_i`) provided during the HOPR packet construction. `SharedKey_i+1_ack`
-   denotes the secret acknowledgement key for the next downstream node (`i+1`).
-   - if `i` < `n` : `SharedKey_i+1_ack = HS(SharedKey_i, "HASH_KEY_ACK_KEY")`
-   - if `i` = `n` : the `SharedKey_i+1_ack` MUST be generated as a uniformly random byte-string with the byte-length of `E`'s field elements.
-2. The own shared secret `SharedKey_i_own` from `SharedSecret_i` is generated as: `SharedKey_i_own = HS(SharedKey_i, "HASH_KEY_OWN_KEY")`
-3. The `hint` value is computed:
+Then `ProofOfRelayValues = (n, hint_1, challenge_1)` and `ProofOfRelayString_i = (challenge_{i+1}, hint_{i+1})` for `1 <= i <= n-1`.
 
-   - if `i` = 0: `hint = HS(SharedKey_0, "HASH_KEY_ACK_KEY")`
-   - if `i` > 0: `hint = SharedKey_i+1_ack` (from step 1)
+- The ticket for `N_i` carries `challenge_i`. `N_i` solves it with `own_i` and with `ack_{i+1}`, which `N_{i+1}` returns in its acknowledgement.
+- `S` uses `hint_1` to check the acknowledgement of `N_1` (Section 5.5.3).
 
-4. For `i` > 0, the `ProofOfRelayString_i` is composed and added to the list:
+### 5.3. Ticket creation
 
-   - `challenge` is computed as: `challenge = MUL(SharedKey_i_own + SharedKey_i+1_ack, G)` and encoded as `ECPoint`
-   - `hint` is used from step 3.
+Let `N_j` be the ticket recipient and `N_{j-1}` its creator (`N_0 = S`). The creator MUST sign every ticket with its chain key (Section 5.1). The
+complete ticket becomes the `ticket` field of the `HOPR_Packet` (see [RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md)).
 
-5. For `i` = 0, the `ProofOfRelayValues` is created:
-   - `challenge` is computed as: `challenge = MUL(SharedKey_i_own + SharedKey_i+1_ack, G)` and encoded as `ECPoint`
-   - `hint` is used from step 3.
-   - `path_length` is set to `n`
+#### Multi-hop ticket: for `j` < `n`
 
-### 5.3 Creation of the ticket for the first relayer
+The channel from the creator to `N_j` MUST exist and be `OPEN`.
 
-The first ticket MUST be created by the packet Sender and MUST contain the `challenge` field equal to the `challenge` in the `ProofOfRelayValues` from
-the previous step.
+1. `counterparty` MUST be the address of `N_j`.
+2. `amount` SHOULD be `(ticket_price / win_prob) * (n - j)`, where `win_prob` is the ticket's winning probability; it MUST NOT exceed the channel's
+   `balance`.
+3. `index` MUST be at least the channel's `ticket_index` and MUST be unique within the channel and `channel_epoch`.
+4. `encoded_win_prob` MUST be at least the minimum winning probability. A relay SHOULD use at least the winning probability of the ticket it
+   received.
+5. `channel_epoch` MUST be the channel's `channel_epoch`.
+6. `challenge` MUST be `challenge_j`: from `ProofOfRelayValues` for `S`, from `ProofOfRelayString_{j-1}` for a relay.
 
-#### Multi-hop ticket: for `n` > 1
+#### Zero-value ticket: for `j` = `n`
 
-In this situation, the `Channel` between the Sender and the next hop MUST exist and be in the `OPEN` state.
+The ticket for the final hop is a zero-value ticket. A channel from the creator to `N_n`, if it exists, MUST be ignored.
 
-1. The field `channel_id` MUST be set according to the `Channel` leading from the Sender to the first packet relayer.
-
-2. The `amount` field SHOULD be set according to an expected packet price times the number of hops on the path (that is `n` - 1).
-
-3. The `index` field MUST be set to the `ticket_index` + 1 from the corresponding `Channel`.
-
-4. The `index_offset` MUST be set to 1 in the current implementation.
-
-5. The `encoded_win_prob` SHOULD be set according to the expected ticket winning probability in the network.
-
-6. The `channel_epoch` MUST be set to the `channel_epoch` from the corresponding `Channel`.
-
-#### Zero-hop ticket: `n` = 1
-
-This is a specific case when the packet is 0-hop (`n` = 1, it is sent directly from the Sender to the Recipient). If the `Channel` between the Sender
-and Recipient does exist, it MUST be ignored.
-
-The `Ticket` is still created:
-
-1. The `channel_id` MUST be set to `H(P_S || P_R)` where `P_S` and `P_R` are public keys (or their encoding) of Sender and Recipient respectively.
-
-2. The `amount`, `index` and `channel_epoch` MUST be 0
-
-3. The `index_offset` MUST be 1
-
-4. The `encoded_win_prob` MUST be set to a value equivalent to the 0 winning probability
-
-In any case, once the `Ticket` structure is complete, it MUST be signed by the Sender, who MUST be always the first ticket's issuer.
-
-As described in Section 2.5 in [RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md), the complete encoded `Ticket` structure
-becomes part of the outgoing `HOPR_Packet`.
+1. The creator MUST attach a well-formed, signed zero-value ticket.
+2. `counterparty` MUST be the address of `N_n`.
+3. `amount`, `index`, `channel_epoch` and `encoded_win_prob` MUST be 0.
+4. `challenge` is `challenge_n` and MAY be random.
 
 ### 5.4. Ticket processing at a node
 
-This is inherently part of the packet processing from the [RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md). Once a node
-receives a `HOPR_Packet` structure, the `Ticket` is separated and its processing is a two-step process:
-
-1. The ticket is pre-verified (this is already mentioned in section 4.4 of RFC 0003).
-2. If the packet is to be forwarded to a next node, the ticket MUST be fully-verified
-   - If successful, the ticket is replaced with a new ticket in the `HOPR_Packet` for the next hop
+- The final hop (`N_n`) MUST NOT require its ticket to verify and MAY ignore it.
+- A relay MUST pre-verify the ticket (Section 5.4.1), then validate it and create the ticket for the next hop (Section 5.4.2).
+- Section 5.5.1 lists which failures are acknowledged.
 
 #### 5.4.1. Ticket pre-verification
 
-Failure to validate in any of the verification steps MUST result in discarding the ticket and the corresponding `HOPR_Packet`, and interrupting the
-processing further.
+On any failure, relay `N_i` MUST discard the packet and MUST NOT acknowledge it.
 
-If the extracted `Ticket` structure cannot be deserialised, the corresponding `HOPR_Packet` MUST be discarded. If the `Ticket` has been issued for an
-unknown channel, or it does not correspond to the channel between the packet sender and the node where it is being processed, or the channel is in the
-`CLOSED` state, the corresponding `HOPR_Packet` MUST be discarded.
-
-At this point, the node knows its `SharedSecret_i` with which it is able to decrypt the `HOPR_Packet` and the `ProofOfRelayString_i` has already been
-extracted from the packet header (see section 4.2 in [RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md)).
-
-1. `SharedSecret_i` is used to derive `SharedSecret_i_own` as per Section 4.2.1
-2. The `hint` is extracted from the `ProofOfRelayString_i`
-3. Compute `challenge_check = ADD(SharedSecret_i_own, hint)`
-4. The `HOPR_Packet` MUST be rejected if encoding of `challenge_check` does not match `challenge` from the `Ticket`
-
-If the pre-verification fails at any point, it still applies that the discarded `HOPR_Packet` MUST be acknowledged (as per section 4.2.3.1).
+1. The ticket MUST parse (Section 5.1).
+2. Derive `own_i` from `SharedSecret_i` (Section 5.2.1).
+3. Take `hint_{i+1}` from `ProofOfRelayString_i` in the packet header.
+4. The `ECPoint` encoding of `ADD(MUL(own_i, G), hint_{i+1})` MUST equal the ticket's `challenge`.
 
 #### 5.4.2. Ticket validation and replacement
 
-Let `corr_channel` be the `Channel` that corresponds to the `channel_id` on the `Ticket`. This channel MUST exist and not be in the `CLOSED` state per
-previous section, otherwise the entire `HOPR_Packet` has been discarded.
+On any failure, relay `N_i` MUST discard the packet and send a random acknowledgement (Section 5.5.1).
 
-If the packet is to be forwarded (as per section 4.3.1 in [RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md)), the `Ticket`
-MUST be verified as follows:
+Let `P` be the address of the previous hop (resolved from its packet key, Section 4), `corr_channel` the channel `P` -> `N_i`, and `p = n - i` the
+path position of `N_i` (from the packet header, see [RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md)).
 
-1. the `signature` of the `Ticket` is verified - if the signature uses ERC-2098 encoding, the ticket issuer from the signature is recovered and
-   compared to the public key of the packet sender (or its representation)
-2. the `amount` MUST be checked, so that it is greater than some given minimum ticket amount (this SHOULD be done with respect to the path position)
-3. the `channel_epoch` on the `Ticket` MUST be the current epoch of the `corr_channel`.
-4. it MUST be checked that the packet sender has enough funds to cover the `amount` of the ticket
+1. `corr_channel` MUST exist and MUST NOT be `CLOSED`.
+2. The signature MUST recover `P` from `H_ticket` computed with `channel_id = H(P || counterparty)`.
+3. `counterparty` MUST be the address of `N_i`.
+4. `amount` MUST be at least `ticket_price * p`. A relay MAY require a higher local minimum.
+5. `encoded_win_prob` MUST be at least the minimum winning probability.
+6. `channel_epoch` MUST equal the `channel_epoch` of `corr_channel`.
+7. `index` MUST be at least the `ticket_index` of `corr_channel`.
+8. `amount` MUST NOT exceed the `balance` of `corr_channel` minus the total `amount` of the relay's unredeemed winning tickets in `corr_channel`.
+9. The relay SHOULD reject a ticket whose (issuer, `channel_epoch`, `index`) it has already accepted. It MUST NOT require indices to increase
+   (mixing reorders packets).
+10. If `corr_channel` is `PENDING_TO_CLOSE`, the relay SHOULD reject the ticket when `closure_time` has passed or is too close to redeem the ticket in
+    time.
 
-Once the above verifications have passed, verified ticket is stored as _unacknowledged_ by the node and SHOULD be indexed by `hint`. The stored
-unacknowledged tickets are dealt with later (see 4.2.3).
+Then the relay:
 
-A new `Ticket` for the packet forwarded to the next hop MUST be created.
+- stores the ticket as _unacknowledged_, together with `own_i`, `N_{i+1}` and `hint_{i+1}`
+- creates the ticket for `N_{i+1}` (Section 5.3): a multi-hop ticket if `p > 1`, otherwise a zero-value ticket. For `p > 1`, the channel
+  `N_i` -> `N_{i+1}` MUST exist, MUST be `OPEN` and MUST cover the new ticket's `amount`.
 
-The `HeaderPrefix` from the packet header contains the current path position. This information is further used to determine which type of ticket to
-create.
+### 5.5. Ticket acknowledgement
 
-The path position is used to derive the number of remaining hops.
-
-If the number of remaining hops is > 1, it MUST be checked if a `Channel` for the next hop exists from the current node, and if it is in the `OPEN`
-state. If not, the corresponding `HOPR_Packet` is discarded and the process is interrupted.
-
-The process of `Ticket` creation from section 4.3 then applies, either with the `Channel` as the next hop channel in a multi-hop ticket (if the number
-of remaining hops > 1), or creates a zero-hop ticket if the number of remaining hops is 1.
-
-The following applies in addition to 4.3:
-
-- the `amount` on the ticket in the multi-hop case MAY be adjusted (typically the `amount` from the previous ticket is diminished by the packet price)
-- the `challenge` MUST be set to `challenge` from the `ProofOfRelayString_i` extracted from the `HOPR_Packet`
-
-If the ticket validation fails at any point, it still applies that the discarded `HOPR_Packet` MUST be acknowledged (as per section 4.2.3.1).
-
-#### 5.2.3. Ticket acknowledgement
-
-The following sections first describe how acknowledgements are created when sent back to the original packet's sender, and secondly how a received
-acknowledgement should be processed.
-
-##### 5.2.3.1. Sending acknowledgement
-
-Per section 4.3.3 in [RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md), each packet without `NoAckFlag` set MUST be
-acknowledged. Such an acknowledgement becomes a payload of a 0-hop packet sent from the original packet's recipient to the original packet's sender.
+#### 5.5.1. Sending acknowledgement
 
 ```
-Acknowledgement {
-	ack_secret: ECScalar,
-	signature: ECDSASignature
+Acknowledgement {             // 96 bytes
+	half_key: ECScalar,       // 32 bytes, big-endian
+	signature: Ed25519Signature   // 64 bytes
 }
 ```
 
-There are two possibilities for how the `ack_secret` field is calculated:
+- `signature` MUST be an Ed25519 [03] signature over the 32 `half_key` bytes, made with the acknowledging node's packet key.
+- Acknowledgements travel in acknowledgement packets, defined in
+  [RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md).
+- A random acknowledgement has a uniformly random non-zero scalar of `E` as `half_key` and is signed as above.
 
-1. if the `HOPR_Packet` being acknowledged has been successfully processed (along with a successfully validated ticket), the `ack_secret` MUST be
-   calculated as:
+`N_i` acknowledges a packet to the node it received the packet from as follows:
 
-`ack_secret = HS(SharedSecret_i, "HASH_KEY_ACK_KEY")`
+| Outcome at `N_i`                                                                         | Acknowledgement                                 |
+| ---------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| Packet forwarded                                                                         | `half_key = ack_i`, once handed to the next hop |
+| Final packet with `NoAckFlag = 0`                                                        | `half_key = ack_i`                              |
+| Final packet with `NoAckFlag = 1` (acknowledgement packet)                               | none                                            |
+| Sphinx/MAC decoding, ticket parsing or PoR pre-verification failed                       | none                                            |
+| Replayed packet                                                                          | none                                            |
+| Header authenticated, ticket validation or processing failed (Section 5.4.2, duplicates) | random                                          |
 
-This EC field element MUST be encoded as a big-endian integer (denoted as `ECScalar`).
+A node SHOULD send each acknowledgement within 200 ms of the outcome (RECOMMENDED value). It MAY batch acknowledgements for the same peer into one
+acknowledgement packet.
 
-2. if the processing of the `HOPR_Packet` failed for any reason (either failure of the packet processing in
-   [RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md) or during packet pre-verification or validation from Section 5.2):
-   `ack_secret` is set to a random EC point on `E`.
+#### 5.5.2. Receiving an acknowledgement
 
-The `signature` field contains the signature of the encoded `ack_secret` bytes. The signature is done over `H(ack_secret)` using the private key of
-the acknowledging party. For this purpose, the same EC cryptosystem for signing and verification as with `Ticket` SHOULD be used. The same encoding
-MUST be used for the `signature` field as for the `Ticket`.
+1. The node MUST verify `signature` with the packet key of the peer the acknowledgement packet came from. An invalid acknowledgement MUST be
+   discarded.
+2. Compute `hint = MUL(half_key, G)`.
+3. Find the unacknowledged ticket stored for that peer with this `hint`. If there is none, the acknowledgement SHOULD be discarded.
+4. Compute `response = own_i + half_key` (modulo the group order of `E`).
+5. The response MUST solve the challenge: the `ECPoint` encoding of `MUL(response, G)` MUST equal the ticket's `challenge`. Otherwise the ticket MUST
+   be discarded.
+6. The ticket is now _acknowledged_; `response` is a field element of `E`.
 
-##### 5.2.3.2. Receiving an acknowledgement
+A relay SHOULD keep unacknowledged tickets for at least 30 s (RECOMMENDED value) and MAY discard them afterwards.
 
-After the `Ticket` has been extracted and validated by the relay node, it awaits until the packet acknowledgement is received back from the next hop.
-The node SHOULD discard tickets that haven't been acknowledged for a certain given period of time.
+#### 5.5.3. Sender check
 
-Once an `Acknowledgement` is received, the node MUST:
+- `S` MAY verify the acknowledgement of `N_1`: `MUL(half_key, G)` MUST equal `hint_1` from `ProofOfRelayValues`. `S` MAY use a match as a delivery
+  signal for the first hop.
+- [RFC-0012](../RFC-0012-protocol-for-incentivization-of-exits/0012-protocol-for-incentivization-of-exits.md) makes this check REQUIRED for PIX.
 
-1. validate the `signature` of `ack_secret`. If invalid, the `Acknowledgement` MUST be discarded.
-2. decode `ack_secret` and calculate `hint = MUL(ack_secret, G)`
+#### 5.5.4. Derivation of VRF parameters for an Acknowledged ticket
 
-The node then searches for a previously stored _unacknowledged_ `Ticket` with the corresponding `hint` as index.
+The ticket recipient derives VRF values for each acknowledged ticket. Let:
 
-- If a `Ticket` with corresponding `hint` is found, it MUST be marked as _acknowledged_ and the `ack_secret` is then the missing part in the solution
-  of the cryptographic challenge on that `Ticket` (which corresponds to the packet that has just been acknowledged).
-
-Let `SharedSecret_i_own` be the value from 1) in Section 5.2.1. The `response` to the `Ticket` challenge corresponding to the acknowledged packet is:
-
-`response = ack_secret + SharedSecret_i_own`
-
-The response is a field element of `E`.
-
-- If no matching `Ticket` was found, the received `Acknowledgement` SHOULD be discarded.
-
-##### 5.2.3.3. Derivation of VRF parameters for an Acknowledged ticket
-
-Once the ticket becomes acknowledged, the node then calculates the `vrf_V` value, which will be useful to determine if the ticket is suitable for
-value extraction.
-
-Let `HC(msg, ctx)` be a suitable Hash to Curve function for `E`, where `msg` is an arbitrary binary message, `ctx` is a domain separator and whose
-output is a point on `E`. See Appendix 1 for a concrete choice of `HC`.
-
-Let `P` be the ticket recipient's public key in the EC cryptosystem on `E`.
-
-Let `a` be the corresponding private key as field element of `E`.
-
-The field element MUST be representable as an unsigned big-endian integer so that it can be used e.g. as an input to a hash function `H`. Similarly,
-`P` MUST be representable in an "uncompressed" form when given to a hash function as input.
-
-Let `H_P` be an irreversible byte-representation of `P`.
-
-Let `H_ticket` be the hash of a previously acknowledged ticket as per section 4.1.
-
-Let `R` be a sequence of 64 uniformly randomly generated bytes using a CSPRNG.
+- `a` be the recipient's chain private key, `A = MUL(a, G)` and `addr` its address
+- `H_ticket` be the ticket hash (Section 5.1) and `dst` the domain separator (Appendix 3)
+- `HC` and `HS_V` be the functions of Appendix 1
+- points enter hash inputs as 64 bytes `X || Y` (big-endian coordinates)
 
 ```
-B = HC(H_P || H_ticket, dst)
+B = HC(addr || H_ticket, dst)
 V = MUL(a, B)
-r = HS(a || v || R, dst)
-R_v = MUL(r, B)
-h = HS(P || V || R_v || H_ticket)
-s = r + h * a
+R_G = MUL(r, G)
+R_B = MUL(r, B)
+h = HS_V(addr || A || V || R_G || R_B || H_ticket, dst)
+s = r + h * a   (modulo the group order of E)
 ```
 
-The `vrf_V` is the uncompressed representation of the EC point `V` as `X || Y`, where `X` and `Y` are big-endian unsigned integer representation of
-the EC point's coordinates.
+- `r` MUST be secret and unpredictable.
+- `vrf_V` is `V` encoded as `X || Y` (64 bytes).
 
-## 6 Ticket and Channel interactions
+## 6. Ticket and Channel interactions
 
 ### 6.1. Discovering acknowledged winning tickets
 
-The acknowledged tickets are _probabilistic_ in the sense that the monetary value represented by the `amount` MUST be claimable only if the
-acknowledged ticket is _winning_. This is determined using the `encoded_win_prob` field on the `Ticket`.
+An acknowledged ticket is _winning_ iff `luck <= encoded_win_prob`, where `luck` is the first 7 bytes, as a big-endian `u56`, of:
 
-Let `luck` be an unsigned 56-bit integer in the big-endian encoding created by truncating the output of the following hash output:
+`H(H_ticket || vrf_V || response || signature)`
 
-`H(H_ticket || response || vrf_V)`
-
-The `H_ticket` is the hash of the `Ticket` as defined in section 4.1.
-
-The `response` is a field element of `E` and MUST be encoded as a big-endian unsigned integer (i.e. has the same encoding as `ECScalar`).
-
-The `vrf_V` is a value computed by the ticket recipient during acknowledgement.
-
-The `amount` on the `Ticket` MUST be claimable only if `luck` < `encoded_win_prob` on the `Ticket`. Such an acknowledged ticket is called a _winning_
-ticket.
+- `response`: 32-byte big-endian scalar (`ECScalar`).
+- `signature`: the ticket's 64-byte signature.
+- `encoded_win_prob` `w > 0` encodes the probability `(w + 1) / 2^56`; `w = 0` encodes 0 and `w = 2^56 - 1` encodes 1.
+- Only a winning ticket's `amount` is claimable.
 
 ### 6.2. Claiming a winning ticket
 
-The monetary value represented by the `amount` on a _winning_ ticket can be claimable at some third party which provides such a service. Such a third
-party MUST have the ability to modify the global state of all the involved `Channels`.
+The channel ledger redeems winning tickets. Let `addr` be the redeemer's address.
 
-Such `amount` SHOULD be claimable only if the `Channel` corresponding to the winning ticket has enough `balance` >= `amount`.
+- Only the channel destination can redeem a ticket: the VRF and the channel ID bind it to the destination's address.
+- The issuer MUST NOT redeem its own ticket.
+- Recipients SHOULD redeem the winning tickets of a channel in ascending `index` order (a redemption invalidates all lower indices).
 
-Any holder of a _winning_ ticket can claim the `amount` on the ticket by submitting the following:
+The redeemer submits:
 
-- the entire encoded `Ticket` structure of the winning ticket
-- `response` encoded as a field element of `E`
-- the public key `P` of the recipient of the ticket
-- values `V`, `h` and `s` computed in Section 5.2.3.3
+| Value       | Content                                                           |
+| ----------- | ----------------------------------------------------------------- |
+| Ticket data | `channel_id`, `amount`, `index`, `channel_epoch`, `encoded_win_prob` |
+| Signature   | the ticket's `signature` (`r`, `s` with the recovery bit)         |
+| Response    | `response` (32 bytes)                                             |
+| VRF         | `V`, `s`, `h`, `A`                                                |
+| Witnesses   | `MUL(s, B)`, `MUL(h, V)`, `MUL(s, G)`, `MUL(h, A)`                |
 
-If the third party wishes to verify the claim, it proceeds as follows. If any of the checks below fail, the `amount` MUST not be claimable.
+The ledger lacks EC scalar multiplication, so it checks each witness against its own computation and then uses it.
 
-1. Compute `H_ticket` as per 4.1 and verify the ticket's signature
+The ledger MUST reject the redemption unless all of the following hold:
 
-2. The `Channel` matching `channel_id` MUST exist, MUST NOT be `CLOSED`, its `channel_epoch` MUST match with the one on the ticket and SHOULD have
-   `balance` >= `amount`.
+1. `amount` is at least `MIN_USED_BALANCE` and at most `MAX_USED_BALANCE`; `response` is less than the group order of `E`.
+2. The channel `channel_id` is `OPEN` or `PENDING_TO_CLOSE`.
+3. `channel_epoch` equals the channel's `channel_epoch`.
+4. `index` is at least the channel's `ticket_index`.
+5. The channel's `balance` is at least `amount`.
+6. The ticket is winning (Section 6.1).
+7. The VRF verifies: `h` and `s` are less than the group order; `V` and `A` are on `E`; the address of `A` is `addr`; and with
+   `B = HC(addr || H_ticket, dst)`, `R_B = MUL(s, B) - MUL(h, V)` and `R_G = MUL(s, G) - MUL(h, A)`, `h` equals
+   `HS_V(addr || A || V || R_G || R_B || H_ticket, dst)`.
+8. With `H_ticket` computed using the `ECPoint` encoding of `MUL(response, G)` as `challenge`, the signer `Q` recovered from `signature` satisfies
+   `H(Q || addr) = channel_id`. This also checks that the response solves the challenge and that the redeemer is the channel destination.
 
-3. The `index` on the ticket MUST be greater than or equal to `ticket_index` on the `Channel`
+On success the ledger:
 
-4. The third party applies appropriate encoding to obtain `H_P` from `P`. It then performs the following computations:
-
-```
-B = HC(H_P || H_ticket, dst)
-sB = MUL(s, B)
-hV = MUL(h, V)
-R = sB - hV
-h_check = HS(P || V || R || H_ticket, dst)
-```
-
-Finally, the `h_check` MUST be equal to `h`.
-
-5. The result of `MUL(response, G)` MUST be equal to the `challenge` from the `Ticket`. If unique encoding of `ECPoint` was used, their encoding MAY
-   be compared instead.
-
-6. The `luck` value computed using the given `V` MUST be less than the `encoded_win_prob` from the `Ticket`
-
-To satisfy the claim, the third party MAY also adjust the balance on a `Channel` that is in the opposite direction of the claim (ticket receiver ->
-ticket issuer), if such a channel exists and is in an `OPEN` state.
-
-Upon successful redemption, the third party MUST ensure that:
-
-1. The `balance` on the `Channel` from which the claim has been made MUST be decreased by `amount`
-2. The `ticket_index` on the `Channel` is set to `index` + `index_offset` (where `index` and `index_offset` are from the claimed ticket)
+1. sets the channel's `ticket_index` to `index + 1`
+2. decreases the channel's `balance` by `amount`
+3. adds `amount` to the balance of the channel redeemer -> issuer if that channel is not `CLOSED`, and otherwise transfers `amount` to the redeemer
 
 ## 7. Appendix 1
 
 The current implementation of the Proof of Relay protocol (which is in correspondence with the HOPR Packet protocol from
 [RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md)):
 
-- Hash function `H` is Keccak256
-- Elliptic curve `E` is chosen as secp256k1
-- HS is instantiated via `hash_to_field` using `secp256k1_XMD:SHA3-256_SSWU_RO_` as defined in [02]
-- HC is instantiated via `hash_to_curve` using `secp256k1_XMD:SHA3-256_SSWU_RO_` as defined in [02]
-- The one-way encoding `ECPoint` is done as `Keccak256(P)` where `P` denotes secp256k1 point in uncompressed form. The output of the hash has the
-  first 12 bytes removed, which leaves the length at 20 bytes.
+- Hash function `H` is Keccak-256.
+- Elliptic curve `E` is secp256k1, with generator `G`.
+- `HS` (PoR) is `hash_to_field` [02] producing one scalar of `E` with `L = 48`, using `expand_message_xmd` with SHA3-256 and the DST
+  `"secp256k1_XMD:SHA3-256_SSWU_RO_" || tag`.
+- `HS_V` (VRF) is `hash_to_field` [02] producing one scalar of `E` with `L = 48`, using `expand_message_xmd` with Keccak-256 and the DST `dst`
+  (32 bytes).
+- `HC` (VRF) is `hash_to_curve` [02] for secp256k1 (random-oracle variant, simplified SWU map), using `expand_message_xmd` with Keccak-256 and the
+  DST `dst`.
+- `ECPoint` is the last 20 bytes of `Keccak256(X || Y)`, where `X || Y` is the point in uncompressed form without the prefix byte (the point's
+  address).
+- `RawECPoint` is the 33-byte compressed SEC1 encoding of a point.
+- `ECScalar` is a 32-byte big-endian scalar.
+- Acknowledgement signatures are Ed25519 [03] signatures with the packet key.
+- **MIN_USED_BALANCE** = 1 wei (`1e-18` HOPR).
+- **MAX_USED_BALANCE** = 10^25 wei (`1e7` HOPR).
 
-- **MIN_USED_BALANCE** = `1e-18` HOPR.
-- **MAX_USED_BALANCE** = `1e7` HOPR.
+## 8. Appendix 2 (informative)
 
-## 8. Appendix 2
+Ticket states and transitions of the current implementation. They are not part of the protocol.
 
-This appendix describes the ticket states which are implementation specific for the current Proof Of Relay implementation as part of the HOPR
-protocol.
-
-- **Ticket** (unsigned or signed, but not yet verified)
-
-  - Contains all ticket fields (channel_id, amount, index, index_offset, winProb, channel_epoch, challenge, signature).
-  - A Ticket without a signature MUST NOT be accepted by peers and MUST NOT be transmitted except for internal construction.
-
-- **VerifiedTicket** (signed and verified)
-
-  - The signature MUST verify against `get_hash(domainSeparator)` and recover the ticket issuer’s address.
-  - `verified_hash` MUST equal `Ticket::get_hash(domainSeparator)`; `verified_issuer` MUST equal the recovered signer.
-
-- **UnacknowledgedTicket** (VerifiedTicket + own half-key)
-
-  - Produced when the recipient binds its own PoR half-key to the VerifiedTicket while waiting for the downstream acknowledgement.
-
-- **AcknowledgedTicket** (VerifiedTicket + PoR response)
-
-  - Produced once the recipient learns the downstream half-key and reconstructs `Response`.
-
-- **RedeemableTicket** (winning, issuer-verified, VRF-bound)
-
-  - Produced from an AcknowledgedTicket by attaching VRF parameters derived with the redeemer’s chain key and the `domainSeparator`.
-  - A RedeemableTicket MUST be suitable for on-chain submission.
-
-- **TransferableWinningTicket** (wire format for aggregation/transfer)
-
-  - A compact, verifiable representation of a **winning** ticket intended for off-chain aggregation.
-
-### 8.1. Allowed transitions
+- **Ticket**: all ticket fields, signature not yet verified. An unsigned ticket is never transmitted.
+- **VerifiedTicket**: signature verified against `H_ticket` (`get_hash(domainSeparator)`); holds the hash and the recovered issuer.
+- **UnacknowledgedTicket**: VerifiedTicket plus the recipient's own half-key (`own_i`), waiting for the acknowledgement.
+- **AcknowledgedTicket**: VerifiedTicket plus `response`.
+- **RedeemableTicket**: winning AcknowledgedTicket plus VRF parameters, ready for on-chain redemption.
 
 ```mermaid
 flowchart TB
@@ -615,54 +490,15 @@ flowchart TB
   B --> |into_acknowledged| D(AcknowledgedTicket)
   C --> |acknowledge| D
   D --> |into_redeemable| E(RedeemableTicket)
-  D --> |into_transferable| F(TransferableWinningTicket)
-  E --> |into_transferable| F
-  F --> |into_redeemable| E
 ```
 
-1. `Ticket --sign--> VerifiedTicket`
-
-   - Pre-conditions:
-
-     - Ticket MUST include all mandatory fields and satisfy bounds (amount ≤ 10^25; index ≤ 2^48; index_offset ≥ 1; channel_epoch ≤ 2^24).
-
-   - Post-conditions:
-
-     - A valid ECDSA signature over `get_hash(domainSeparator)` is attached.
-
-2. `Ticket --verify(issuer, domainSeparator)--> VerifiedTicket`
-
-   - MUST recover `issuer` from `signature` over `get_hash(domainSeparator)`.
-   - On failure, verification MUST be rejected.
-
-3. `VerifiedTicket --into_unacknowledged(own_key)--> UnacknowledgedTicket`
-
-   - Binds the recipient’s PoR half-key. No additional checks REQUIRED.
-
-4. `UnacknowledgedTicket --acknowledge(ack_key)--> AcknowledgedTicket`
-
-   - Compute `Response = combine(own_key, ack_key)`.
-   - The derived challenge `Response.to_challenge()` MUST equal `ticket.challenge`.
-   - On mismatch, the transition MUST fail with `InvalidChallenge` and the ticket MUST remain unacknowledged.
-
-5. `AcknowledgedTicket(Untouched) --into_redeemable(chain_keypair, domainSeparator)--> RedeemableTicket`
-
-   - The caller (redeemer) MUST NOT be the ticket issuer (Loopback prevention).
-   - Derive VRF parameters over `(verified_hash, redeemer, domainSeparator)`.
-   - The resulting RedeemableTicket MAY be submitted on-chain if winning (see §3).
-
-6. `AcknowledgedTicket(Untouched) --into_transferable(chain_keypair, domainSeparator)--> TransferableWinningTicket`
-
-   - Equivalent to `into_redeemable` followed by conversion to transferable form; retains VRF and response.
-
-7. `TransferableWinningTicket --into_redeemable(expected_issuer, domainSeparator)--> RedeemableTicket`
-
-   - MUST verify: `signer == expected_issuer` and the embedded signature over `get_hash(domainSeparator)`.
-   - MUST recompute “win” locally (see §3). On failure, MUST reject.
-
-8. `VerifiedTicket --leak()--> Ticket`
-
-   - Debug/escape hatch only. Implementations SHOULD avoid downgrading state in production flows.
+- `sign`: requires all fields within bounds (`amount` < 10^25, `index` < 2^48, `channel_epoch` < 2^24); attaches the signature.
+- `verify(issuer, domainSeparator)`: recovers the signer; fails unless it is `issuer`.
+- `into_unacknowledged(own_key)`: binds `own_i`.
+- `acknowledge(ack_key)`: computes `response`; fails with `InvalidChallenge` if it does not solve the challenge (Section 5.5.2).
+- `into_redeemable(chain_keypair, domainSeparator)`: fails for the ticket's issuer (Section 6.2); derives the VRF parameters (Section 5.5.4).
+- `leak`: drops the verified state; for debugging only.
+- Unacknowledged tickets are typically indexed by (next hop, `hint`).
 
 ## 9. Appendix 3
 
@@ -680,8 +516,24 @@ domainSeparator = keccak256(
 )
 ```
 
-## 10. References
+## 10. Update Log
+
+- v2.0.0 (2026-12-15): The document now follows hoprnet master 85566e47e2. Ticket wire format without channel ID and index offset; ticket hash,
+  luck (`<=`, with the signature) and VRF (bases `B` and `G`); chain keys and addresses; 96-byte Ed25519 acknowledgement and which failures are
+  acknowledged; ticket index, value and validation rules; PoR byte layouts; channel life-cycle and redemption checks per the channel ledger;
+  timers as recommendations. Ticket aggregation removed; implementation ticket states moved to an informative appendix.
+
+## 11. References
 
 [01] Bradner, S. (1997). [Key words for use in RFCs to Indicate Requirement Levels](https://datatracker.ietf.org/doc/html/rfc2119). _IETF RFC 2119_.
 
 [02] Faz-Hernandez, A., et al. (2023). [Hashing to Elliptic Curves](https://www.rfc-editor.org/rfc/rfc9380.html). _IETF RFC 9380_.
+
+[03] Josefsson, S., & Liusvaara, I. (2017). [Edwards-Curve Digital Signature Algorithm (EdDSA)](https://www.rfc-editor.org/rfc/rfc8032.html). _IETF RFC
+8032_.
+
+[04] Bloemen, R., Logvinov, L., & Evans, J. (2017). [EIP-712: Typed structured data hashing and signing](https://eips.ethereum.org/EIPS/eip-712).
+_Ethereum Improvement Proposals_.
+
+[05] Moore, R., & Johnson, N. (2019). [ERC-2098: Compact Signature Representation](https://eips.ethereum.org/EIPS/eip-2098). _Ethereum Improvement
+Proposals_.
