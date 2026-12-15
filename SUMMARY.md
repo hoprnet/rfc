@@ -183,19 +183,21 @@ types are sent only after the peer opts in; new codes, flags and bits must be sa
   either; unknown bits ignored. The Exit sends `BalancerState` and receipts only after a keep-alive without `ManualPing`.
 - `ForwardReceipts { seq: u32, first_seq: u32, count: u16 (≤ 768), tags: count × u32, session_id }` (Exit → Entry, over SURBs only, if Additional Data
   bit 32 was set; OPTIONAL for the Entry) — each tag is the first 4 bytes of the RFC-0004 `ReplayTag` of a Session data packet received over the
-  forward path in intervals `first_seq..=seq`. Receipts repeat earlier intervals while they fit; an interval whose tags were not all recorded makes
-  `seq` jump by 3, so an uncovered interval number means unreported packets. Cadence is a recommendation only.
+  forward path in intervals `first_seq..=seq`. Each receipt closes the next interval (`seq` + 1) and repeats earlier intervals while they fit; an
+  interval whose tags were not all recorded makes `seq` jump by 3, so an uncovered interval number means unreported packets.
 - `SsaRequest { params: u32, deposit_data: CBOR, commitments, missing_runs, session_id }` (Exit → Entry) — `deposit_data` maps SSA index → opaque
   bytes; `commitments` are `ssa_index: u32 || G` entries (new SSAs); `missing_runs` are `ssa_index: u32 || first: u16 || last: u16` entries
   (retransmission of lost constant-term commitments; empty deposit data, no new deposit); exactly one of the two is non-empty, and `params` MUST equal
-  the advertised word. An unanswered request may be re-sent unchanged and makes no second deposit. An Entry SHOULD accept ≤2 SSAs per request.
+  the advertised word. The Exit SHOULD re-send an unanswered request unchanged; a repeat makes no second deposit. An Entry SHOULD accept ≤2 SSAs per
+  request.
 - `SsaCommit { ssa_index: u32, coefficient_index: u16, num_polynomials: u16, proof, commitments, session_id }` (Entry → Exit) — `ssa_index ≠ 0`;
-  1–16192 `poly_index: u16 || G` entries in any order, a repeated index rejected; `proof` (`K` bytes) present iff `coefficient_index = 0`. All index-0
-  messages go first, each repeating the proof; in HOPR's constant-term mode every `SsaCommit` has index 0. `G`/`K` = 32/64 bytes (BabyJubJub) or 33/65
-  (secp256k1), per the suite in `params`.
-- Resumption (OPTIONAL): an Entry reconnects under the pseudonym of a PIX Session on the stateless socket that it opened with `Resumable`, with bit
-  33, a greater challenge and unchanged capabilities, PIX word and bit 32. The Exit, which may hold Sessions for a resume window (RECOMMENDED 60 s),
-  answers `SessionResumed` or `NotResumable` and never opens a new Session for it. The pseudonym alone authorises a takeover.
+  1–16192 `poly_index: u16 || G` entries in any order, a repeated index rejected; `proof` (`K` bytes) present iff `coefficient_index = 0`. The Entry
+  sends index 0 only, each message repeating the proof; the Exit keeps the first proof it receives and ignores other indices. `G`/`K` = 32/64 bytes
+  (BabyJubJub) or 33/65 (secp256k1), per the suite in `params`.
+- Resumption (OPTIONAL): an Entry reconnects under the pseudonym of a PIX Session in unreliable mode that it opened with `Resumable`, with bit 33, a
+  greater challenge and unchanged capabilities, PIX word and bit 32. An Exit may hold Sessions for a resume window (RECOMMENDED 60 s); it takes one
+  over with `SessionResumed`, refuses otherwise with `NotResumable`, and never answers a resume attempt with a new Session. An Entry answered with
+  `SessionEstablished` sends `NotResumable` and closes. The pseudonym alone authorises a takeover.
 - Repeats: an unanswered `StartSession` is repeated unchanged with fresh SURBs (RECOMMENDED at +1, +3 and +7 s); the Exit never opens a second Session
   for a repeat and re-sends its reply up to 4 times. Another `StartSession` under a held pseudonym gets `NoSlotsAvailable`. Refusals may go
   unanswered; malformed or unknown-session messages are never answered, and Entries treat silence like a refusal.
