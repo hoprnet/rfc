@@ -56,8 +56,8 @@ The HOPR packet consists of two primary parts:
 These two parts are concatenated to form the complete HOPR packet, which has a fixed size regardless of the actual payload length to prevent traffic
 analysis based on packet size. This fixed size is achieved by padding payloads which fall below the maximum size in bytes.
 
-**This document specifies header version `001` carried on stream protocol `/hopr/mix/1.3.0` (section 2.3); its document version (v2.0.0) is not a
-wire version.**
+**This document specifies header version `001` carried on stream protocol `/hopr/mix/1.3.0` (section 2.3); its document version (v2.0.0) is not a wire
+version.**
 
 ### 2.1. Conventions and terminology
 
@@ -114,28 +114,28 @@ The global value of `PacketMax` is the maximum size of the data in bytes allowed
 
 The parameters of this version:
 
-| Parameter                                                 | Bytes                          |
-| --------------------------------------------------------- | ------------------------------ |
-| `Alpha` (compressed edwards25519 point)                   | 32                             |
-| `ID` (node ID)                                            | 4                              |
-| `T` (OA tag)                                              | 16                             |
-| `PoRString` ([RFC-0005](../RFC-0005-proof-of-relay/0005-proof-of-relay.md)) | 53           |
-| `RoutingInfoLen` = `1 + \|ID\| + \|T\| + \|PoRString\|`   | 74                             |
-| `Pseudonym`                                               | 10                             |
-| `SenderId`                                                | 18                             |
-| `Header` = `1 + \|SenderId\| + 3 * RoutingInfoLen`        | 241                            |
-| `Header` and its OA tag                                   | 257                            |
-| `PacketMax`                                               | 3247                           |
-| `PaddingTag` (value `0xAA`)                               | 1                              |
-| `PaddedPayload` = `PacketMax + \|PaddingTag\|`            | 3248                           |
-| `Ticket` ([RFC-0005](../RFC-0005-proof-of-relay/0005-proof-of-relay.md))    | 132          |
-| `HOPR_Packet`                                             | 3669 (= 32 + 257 + 3248 + 132) |
-| `SenderKey`                                               | 16                             |
-| `PoRValues` ([RFC-0005](../RFC-0005-proof-of-relay/0005-proof-of-relay.md)) | 54           |
-| `SURB`                                                    | 402                            |
-| User payload of a packet without SURBs, at most           | 3246                           |
-| SURBs per packet, at most                                 | 8 (= ⌊3246 / 402⌋)             |
-| `ReplayTag`                                               | 16                             |
+| Parameter                                                                   | Bytes                          |
+| --------------------------------------------------------------------------- | ------------------------------ |
+| `Alpha` (compressed edwards25519 point)                                     | 32                             |
+| `ID` (node ID)                                                              | 4                              |
+| `T` (OA tag)                                                                | 16                             |
+| `PoRString` ([RFC-0005](../RFC-0005-proof-of-relay/0005-proof-of-relay.md)) | 53                             |
+| `RoutingInfoLen` = `1 + \|ID\| + \|T\| + \|PoRString\|`                     | 74                             |
+| `Pseudonym`                                                                 | 10                             |
+| `SenderId`                                                                  | 18                             |
+| `Header` = `1 + \|SenderId\| + 3 * RoutingInfoLen`                          | 241                            |
+| `Header` and its OA tag                                                     | 257                            |
+| `PacketMax`                                                                 | 3247                           |
+| `PaddingTag` (value `0xAA`)                                                 | 1                              |
+| `PaddedPayload` = `PacketMax + \|PaddingTag\|`                              | 3248                           |
+| `Ticket` ([RFC-0005](../RFC-0005-proof-of-relay/0005-proof-of-relay.md))    | 132                            |
+| `HOPR_Packet`                                                               | 3669 (= 32 + 257 + 3248 + 132) |
+| `SenderKey`                                                                 | 16                             |
+| `PoRValues` ([RFC-0005](../RFC-0005-proof-of-relay/0005-proof-of-relay.md)) | 54                             |
+| `SURB`                                                                      | 402                            |
+| User payload of a packet without SURBs, at most                             | 3246                           |
+| SURBs per packet, at most                                                   | 8 (= ⌊3246 / 402⌋)             |
+| `ReplayTag`                                                                 | 16                             |
 
 Relays per path (`N`): 0 to 3.
 
@@ -348,10 +348,10 @@ PacketPayload {
 The `signals` and `num_surbs` fields are encoded as a single byte: the most-significant 4 bits are the `signals`, the least-significant 4 bits the
 `num_surbs`.
 
-| `signals` | Name           | Meaning                                                   |
-| --------- | -------------- | --------------------------------------------------------- |
-| `0x0`     | none           |                                                           |
-| `0x1`     | `SurbDistress` | the replier is low on SURBs for this pseudonym            |
+| `signals` | Name           | Meaning                                                          |
+| --------- | -------------- | ---------------------------------------------------------------- |
+| `0x0`     | none           |                                                                  |
+| `0x1`     | `SurbDistress` | the replier is low on SURBs for this pseudonym                   |
 | `0x3`     | `OutOfSurbs`   | the replier used its last SURB for this pseudonym; implies `0x1` |
 
 - Other values are reserved; a receiver MUST reject the packet.
@@ -474,8 +474,8 @@ referred to as the size of the logical meta packet plus `|ticket|`.
 
 ## 4. Reply packet creation
 
-The recipient of a forward packet stores its SURBs under the packet's pseudonym, each with its `SenderId_k` (section 3.4.3). A reply to that
-pseudonym MUST use such a SURB, chosen as in section 4.3.
+The recipient of a forward packet stores its SURBs under the packet's pseudonym, each with its `SenderId_k` (section 3.4.3). A reply to that pseudonym
+MUST use such a SURB, chosen as in section 4.3.
 
 The following inputs are REQUIRED to create the reply packet:
 
@@ -708,14 +708,14 @@ A relay MUST pre-verify the `ticket` using the `SharedSecret_i` and validate it,
 
 A node acknowledges to the previous hop as follows:
 
-| Packet                                                                                        | Acknowledgement                                    |
-| --------------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| relay, processed successfully                                                                 | MUST, once handed to the next hop                  |
-| final, `NoAckFlag` = 0, passed sections 5.1–5.3                                               | MUST                                               |
-| final, `NoAckFlag` = 1                                                                        | MUST NOT                                           |
-| failed sections 5.1–5.3 (Sphinx decoding), ticket parsing or PoR pre-verification             | MUST NOT                                           |
-| replay (section 5.1)                                                                          | MUST NOT                                           |
-| relay, passed the above, then failed ticket validation or later processing                    | MUST send a random acknowledgement ([RFC-0005](../RFC-0005-proof-of-relay/0005-proof-of-relay.md)) |
+| Packet                                                                            | Acknowledgement                                                                                    |
+| --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| relay, processed successfully                                                     | MUST, once handed to the next hop                                                                  |
+| final, `NoAckFlag` = 0, passed sections 5.1–5.3                                   | MUST                                                                                               |
+| final, `NoAckFlag` = 1                                                            | MUST NOT                                                                                           |
+| failed sections 5.1–5.3 (Sphinx decoding), ticket parsing or PoR pre-verification | MUST NOT                                                                                           |
+| replay (section 5.1)                                                              | MUST NOT                                                                                           |
+| relay, passed the above, then failed ticket validation or later processing        | MUST send a random acknowledgement ([RFC-0005](../RFC-0005-proof-of-relay/0005-proof-of-relay.md)) |
 
 The acknowledgement is the structure of [RFC-0005](../RFC-0005-proof-of-relay/0005-proof-of-relay.md) (96 bytes), made with the half-key
 `HS(SharedSecret_i, "HASH_KEY_ACK_KEY")`. `HS(SharedSecret_i, "HASH_KEY_ACK_KEY")` is the scalar in the field of the elliptic curve chosen in
@@ -744,8 +744,8 @@ The current version is instantiated using the following cryptographic primitives
   `KDF(C,K,S) = blake3_kdf(C, S || K)`. If `S` is omitted: `KDF(C,K) = blake3_kdf(C,K)`. The output is read from the extendable output to the length
   needed. `K` MUST be at least 16 bytes.
 - **PRG** is instantiated using ChaCha20 [03] (32-byte key, 12-byte nonce, block counter starting at 0). PRG byte `p` is byte `p` of the key stream.
-- **OA** is instantiated with Poly1305 [03]: `OA(K, M) = Poly1305(K, M || 0x00^z)`, where `z` is the smallest number of zero bytes making
-  `|M| + z` a multiple of 16 (15 for the 241-byte `header`). Poly1305 over `M` alone gives a different tag.
+- **OA** is instantiated with Poly1305 [03]: `OA(K, M) = Poly1305(K, M || 0x00^z)`, where `z` is the smallest number of zero bytes making `|M| + z` a
+  multiple of 16 (15 for the 241-byte `header`). Poly1305 over `M` alone gives a different tag.
 - **PRP** is instantiated using the Lioness wide-block cipher [05] over ChaCha20 and Blake3, on the 3248-byte `PaddedPayload`:
   - key `k1 || k2 || k3 || k4` (32 bytes each), IV `iv1 || iv2` (12 bytes each);
   - `L` = the first 32 bytes, `R` = the rest;
@@ -758,23 +758,23 @@ The current version is instantiated using the following cryptographic primitives
 
 KDF uses and output splits:
 
-| Output                | Context `C`                | `K`                 | `S`                      | Bytes | Split                                                 |
-| --------------------- | -------------------------- | ------------------- | ------------------------ | ----- | ----------------------------------------------------- |
-| `SharedSecret_i`      | `HASH_KEY_SPHINX_SECRET`   | `SharedPreSecret_i` (`SharedPreKey_i` in 5.1) | `P_i` | 32 |                                                       |
-| `B_i`                 | `HASH_KEY_SPHINX_BLINDING` | `SharedPreSecret_i` | `Alpha` before blinding  | 32    | scalar as above                                       |
-| PRG key               | `HASH_KEY_PRG`             | `SharedSecret_i`    |                          | 44    | nonce `[0..12]`, key `[12..44]`                       |
-| `K_tag`               | `HASH_KEY_TAG`             | `SharedSecret_i`    |                          | 32    | Poly1305 one-time key                                 |
-| `ReplayTag`           | `HASH_KEY_PACKET_TAG`      | `SharedSecret_i`    |                          | 16    |                                                       |
-| `Kprp`                | `HASH_KEY_PRP`             | `SharedSecret_i`    |                          | 152   | IV `[0..24]`, key `[24..152]`                         |
-| `Kprp_reply`          | `HASH_KEY_REPLY_PRP`       | `SenderKey`         | `SenderId`               | 152   | as `Kprp`                                             |
+| Output           | Context `C`                | `K`                                           | `S`                     | Bytes | Split                           |
+| ---------------- | -------------------------- | --------------------------------------------- | ----------------------- | ----- | ------------------------------- |
+| `SharedSecret_i` | `HASH_KEY_SPHINX_SECRET`   | `SharedPreSecret_i` (`SharedPreKey_i` in 5.1) | `P_i`                   | 32    |                                 |
+| `B_i`            | `HASH_KEY_SPHINX_BLINDING` | `SharedPreSecret_i`                           | `Alpha` before blinding | 32    | scalar as above                 |
+| PRG key          | `HASH_KEY_PRG`             | `SharedSecret_i`                              |                         | 44    | nonce `[0..12]`, key `[12..44]` |
+| `K_tag`          | `HASH_KEY_TAG`             | `SharedSecret_i`                              |                         | 32    | Poly1305 one-time key           |
+| `ReplayTag`      | `HASH_KEY_PACKET_TAG`      | `SharedSecret_i`                              |                         | 16    |                                 |
+| `Kprp`           | `HASH_KEY_PRP`             | `SharedSecret_i`                              |                         | 152   | IV `[0..24]`, key `[24..152]`   |
+| `Kprp_reply`     | `HASH_KEY_REPLY_PRP`       | `SenderKey`                                   | `SenderId`              | 152   | as `Kprp`                       |
 
 ## 7. Update Log
 
 - v2.0.0 (2026-12-15): The document now follows hoprnet master `85566e47e2`. Header final-hop data is the 18-byte `SenderId` with derived SURB ids;
   fixed-size 402-byte SURB with PIX block and generation byte; SURB use order and generation rules; packet signal values; acknowledgement packet with
   batched acknowledgements and which failures are acknowledged; zero-value final-hop ticket; flags only in the final hop's header prefix; strict
-  padding and alpha checks; replay-tag recording rule; parameters table, node IDs and the `/hopr/mix/1.3.0` stream protocol; corrected header,
-  filler and PRP indices; exact cryptographic instantiation in Appendix A.
+  padding and alpha checks; replay-tag recording rule; parameters table, node IDs and the `/hopr/mix/1.3.0` stream protocol; corrected header, filler
+  and PRP indices; exact cryptographic instantiation in Appendix A.
 - v1.0.1 (2026-06-19): Corrected spelling to use British English.
 
 ## 8. References
