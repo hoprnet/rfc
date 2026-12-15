@@ -742,8 +742,7 @@ The single-byte capability field provides a compact mechanism for protocol negot
 
 - **Up to 8 independent flags**: Each bit can represent a distinct capability, allowing peers to negotiate multiple features simultaneously.
 - **Future protocol extensions**: As new session features are developed, capability bits can be assigned without changing the message format.
-- **Ignored unknown bits**: Receivers ignore capability bits they do not know, so a new capability MUST be safe to ignore; one that a receiver must
-  understand needs a new version number (Section 6.1).
+- **Ignored unknown bits**: Receivers ignore capability bits they do not know (Section 6.1).
 - **Minimal overhead**: A single byte adds negligible overhead while providing sufficient flexibility for anticipated protocol evolution.
 
 ### 5.4 Transport Independence
@@ -777,10 +776,12 @@ The protocol provides structured error reporting to enable intelligent failure h
 ### 6.1 Version Compatibility
 
 - This document version (v5.0.0) is not the wire version: the protocol keeps version `0x04` and grows under the additive-extension rule below.
-- New message types, error codes, capability bits, `KeepAlive` flags and Additional Data bits MAY be added without a version bump, provided that:
+- New message types, error codes, capability bits, `KeepAlive` flags and Additional Data bits MAY be added without a version bump:
   - receivers drop unknown message types, read unknown error codes as `0x00`, and ignore unknown bits;
-  - a sender uses a new feature only after the peer has opted in (e.g. Additional Data bit 32 or 33, or capability `Resumable`).
-- A change that receivers must understand MUST use a new version number.
+  - a new message type, or a new meaning a receiver must act on, MUST be sent only after the peer has opted in (e.g. Additional Data bit 32 or 33,
+    or capability `Resumable`);
+  - new error codes, `KeepAlive` flags, capability bits and Additional Data bits MUST be safe for a receiver to ignore and MAY be sent to any peer.
+- Any other change MUST use a new version number.
 - Implementations MUST reject messages with unknown or unsupported version numbers.
 - Version negotiation mechanisms are out of scope for this specification; if needed, they should be addressed in future RFCs.
 - Version history:

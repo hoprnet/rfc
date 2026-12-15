@@ -159,8 +159,8 @@ MSBs, packet layer → upper layer in the 4 LSBs (e.g. SURB distress/out-of-SURB
 
 Header: `version(1) || type(1) || length(2)`, integers big-endian, carried with application tag `0x1`. Types: `0x00 StartSession`,
 `0x01 SessionEstablished`, `0x02 SsaCommit`, `0x03 SsaRequest`, `0x04 SessionError`, `0x05 KeepAlive`, `0x06 ForwardReceipts`, `0x07 SessionResumed`.
-Additive-extension rule: new types, codes and bits come without a version bump; receivers drop unknown types and ignore unknown bits, and a sender
-uses a new feature only after the peer opts in.
+Additive-extension rule: new types, codes and bits come without a version bump; receivers drop unknown types and ignore unknown bits. New message
+types are sent only after the peer opts in; new codes, flags and bits must be safe to ignore and may go to any peer.
 
 - `StartSession { challenge: u64, capabilities: u8, additional_data: [u8; 16], target: CBOR }` — the Entry MUST attach SURBs (every Exit message
   travels over them). The first challenge under a pseudonym is unpredictable; later ones strictly increase. `target` is a one-entry CBOR map:
