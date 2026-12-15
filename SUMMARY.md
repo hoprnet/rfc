@@ -112,11 +112,20 @@ Packet signals (RFC-0004 §3.4.2): `0x1` SURB distress (the replier is low on SU
 ### 2.5 Acknowledgements
 
 Every relay (once it has handed the packet to the next hop), and the final recipient unless `NoAckFlag = 1`, acknowledges the packet to its upstream
-node with the 96-byte RFC-0005 acknowledgement made with `HS(SharedSecret_i, "HASH_KEY_ACK_KEY")`. Packets that fail Sphinx decoding, ticket parsing
-or PoR pre-verification, and replays, get no acknowledgement; a random one is sent only when a header-authenticated packet fails ticket validation or
-later processing. Acknowledgements travel in 0-hop packets with `NoAckFlag = 1`, a random pseudonym, no SURBs and signals 0, whose payload is a
-big-endian `u16` count followed by up to 33 acknowledgements; every final packet with `NoAckFlag = 1` is such a batch. Ack secrets complete PoR
-challenges (§3) — and PIX (§7) reuses them as key material for decrypting shares.
+node with a 96-byte acknowledgement (structure owned by RFC-0005):
+
+```text
+Acknowledgement {
+  half_key: [u8; 32],     // HS(SharedSecret_i, "HASH_KEY_ACK_KEY"), big-endian scalar; random on failure
+  signature: [u8; 64]     // Ed25519 over the 32 half_key bytes, with the acknowledging node's packet key
+}
+```
+
+Packets that fail Sphinx decoding, ticket parsing or PoR pre-verification, and replays, get no acknowledgement; a random one is sent only when a
+header-authenticated packet fails ticket validation or later processing. Acknowledgements travel in batch packets (RFC-0004 §5.4.1): 0-hop packets
+with `NoAckFlag = 1`, a random pseudonym, no SURBs and signals 0, whose payload is a big-endian `u16` count `N` followed by `N ≤ 33`
+acknowledgements; every final packet with `NoAckFlag = 1` is such a batch, and batches are not acknowledged. Ack half-keys complete PoR challenges
+(§3) — and PIX (§7) reuses them as key material for decrypting shares.
 
 ## 3. Incentives: Proof of Relay + Tickets (RFC-0005)
 
