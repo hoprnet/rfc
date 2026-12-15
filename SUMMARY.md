@@ -167,9 +167,9 @@ uses a new feature only after the peer opts in.
   `UdpStream`/`TcpStream` of a host (`Plain` DNS name or socket address; `Sealed` reserved) or `ExitNode` (`u32` service ID). Additional Data bits
   127–96: PIX parameters word (§7) if `UsePIX`; 95–64: desired SURB buffer size unless `NoRateControl` (0 = not announced); 63–34 reserved for a
   resume secret; 33 resume attempt; 32 forward receipts requested; 31–0 Entry idle timeout in seconds (0 = not announced). Unknown bits are ignored.
-- Capability bits: 0 `NoDelay`, 1 `RetransmissionNack`, 2 `RetransmissionAck` (bits 0–2 only together with 3; 1+2 = combined), 3 `Segmentation`, 4
-  `NoRateControl` (Exit side only), 5 `UsePIX`, 6 `Resumable` (Entry implements resumption; PIX only); 7 reserved. Unknown bits are ignored; an
-  invalid combination of known bits is dropped as malformed.
+- Capability bits: 0 `NoDelay` (no buffering; in unreliable mode one datagram per frame), 1 `RetransmissionNack`, 2 `RetransmissionAck` (bits 0–2
+  only together with 3; 1+2 = combined), 3 `Segmentation`, 4 `NoRateControl` (Exit side only), 5 `UsePIX`, 6 `Resumable` (Entry implements
+  resumption; PIX only); 7 reserved. Unknown bits are ignored; an invalid combination of known bits is dropped as malformed.
 - `SessionEstablished { challenge (echoed), session_id: CBOR }`. `SessionResumed { challenge, stream_base: u32 (1..=2^31), session_id }` replaces it
   for an accepted resume attempt; both directions of the resumed stream number frames from `stream_base` (RFC-0008). The Entry rejects a reply whose
   `session_id` is not its pseudonym.
