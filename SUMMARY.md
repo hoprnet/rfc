@@ -152,11 +152,11 @@ active dropping, side channels.
 ### 5.1 Application protocol (RFC-0011)
 
 `ApplicationData = tag: u64 BE || data`. Senders clear the tag's 3 MSBs, receivers ignore them. Tag + data is 8–3246 bytes (data ≤ 3238); the length
-is that of the packet payload without padding. Tags: `0x0` immediate-neighbour ping/pong (RFC-0010); `0x1` Session Start (RFC-0009); `0x2` Session
-data (RFC-0008), all Sessions, told apart by the packet pseudonym; `0x3–0xe` reserved (never sent, read as `0xf`); `0xf` catch-all; `0x10–0xffff`
-node-internal (a node's own loopback probes and cover traffic; applications MUST NOT use them); `0x10000 … 2^61−1` user-defined. No flags field: SURB
-signals are RFC-0004 `signals` values (Appendix 1), set only on packets sent over SURBs: `0x1` distress (stock below a local threshold, RECOMMENDED
-500), `0x3` out of SURBs (implies `0x1`); any other value makes the packet invalid.
+is that of the RFC-0004 User payload (what follows the SURBs once the padding is removed). Tags: `0x0` immediate-neighbour ping/pong (RFC-0010); `0x1`
+Session Start (RFC-0009); `0x2` Session data (RFC-0008), all Sessions, told apart by the packet pseudonym; `0x3–0xe` reserved (never sent, read as
+`0xf`); `0xf` catch-all; `0x10–0xffff` node-internal (a node's own loopback probes and cover traffic; applications MUST NOT use them);
+`0x10000 … 2^61−1` user-defined. No flags field: SURB signals are RFC-0004 `signals` values (Appendix 1), set only on packets sent over SURBs: `0x1`
+distress (stock below a local threshold, RECOMMENDED 500), `0x3` out of SURBs (implies `0x1`); any other value makes the packet invalid.
 
 ### 5.2 Session start (RFC-0009, version byte 0x04)
 

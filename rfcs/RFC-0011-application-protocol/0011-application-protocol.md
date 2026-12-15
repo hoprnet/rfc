@@ -95,8 +95,7 @@ The `Tag` space is divided into ranges, so that core HOPR protocols have well-kn
 - All Sessions use tag `0x02`. Receivers MUST assign Session data to a Session by the pseudonym of the packet that carries it
   ([RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md)), which is the Session ID
   ([RFC-0009](../RFC-0009-session-start-protocol/0009-session-start-protocol.md)), not by tag.
-- Node-internal tags carry traffic that a node sends to itself, such as its loopback path probes and cover traffic; the block is reserved so that
-  remote traffic is not mistaken for a node's own probes:
+- Node-internal tags carry traffic that a node sends to itself, such as its loopback path probes and cover traffic:
   - Each node assigns its node-internal tags locally.
   - Applications MUST NOT use node-internal tags.
   - A receiver MAY drop a packet that carries a node-internal tag it does not expect.
@@ -110,11 +109,12 @@ The individual fields of `ApplicationData` MUST be encoded in the following orde
 
 Length rules:
 
-- The encoded `ApplicationData` is the user payload of one HOPR packet with the padding removed
-  ([RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md)); it carries no length field.
-- The encoded `tag` plus `data` MUST be 8 to 3246 bytes; receivers MUST drop it otherwise.
+- The encoded `ApplicationData` is the whole User payload of one HOPR packet
+  ([RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md)), which follows the SURBs in the unpadded packet payload; it carries no
+  length field.
+- The encoded `tag` plus `data` MUST be 8 to 3246 bytes (RFC-0004 message size without SURBs); receivers MUST drop it otherwise.
 - `data` MAY be empty and MUST NOT exceed 3238 bytes.
-- A packet that carries `k` SURBs leaves at most `3246 - 402·k` bytes for `tag` plus `data`.
+- A packet that carries `k` SURBs leaves at most `3246 - 402·k` bytes for `tag` plus `data` (402 bytes per SURB, RFC-0004).
 
 There is no flags field on the wire. SURB signals travel in the `signals` field of the HOPR packet; Appendix 1 lists their values.
 
@@ -130,7 +130,7 @@ The 4-bit `signals` field of the HOPR packet ([RFC-0004](../RFC-0004-hopr-packet
 | `0x1` | SURB distress | the sender's SURB stock for this pseudonym is below its distress threshold      |
 | `0x3` | Out of SURBs  | the packet used the sender's last SURB for this pseudonym; implies `0x1`        |
 
-- Any other value makes the packet invalid; the receiver MUST reject it.
+- Any other value makes the packet invalid, and the receiver rejects it as RFC-0004 requires.
 - Senders MUST set `signals` to `0x0` on packets that are not sent over a SURB.
 - A node sending a packet over a SURB SHOULD set `signals` from the number `n` of SURBs it still holds for that pseudonym after taking this one:
   `0x3` if `n = 0`, `0x1` if `1 ≤ n < threshold`, `0x0` otherwise.
