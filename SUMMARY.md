@@ -273,63 +273,77 @@ Two reader's notes on §4.2, neither of them RFC text:
   latter floored to `MEASURED_DEAD_FLOOR = 1e-9` so it stays under observation rather than vanishing, removing the earlier source of inverted
   rankings.
 
-## 7. PIX — Protocol for Incentivization of eXits (RFC-0012 draft v0.6.0)
+## 7. PIX — Protocol for Incentivization of eXits (RFC-0012 draft v0.7.0)
 
 Fills the "destination earns nothing" gap for Exit nodes serving Entry traffic. Entities: Entry `A` (client), Exit `B` (server), privacy pool `W`
-(`Deposit / Allocate / Withdraw`; MUST hide depositor+allocator from withdrawer). `A` deposits ahead of time and is bound to `B` by a fixed return
-pseudonym `P`; in HOPR this is an RFC-0009 Session with `UsePIX`, whose Session ID stands in for `P` and whose `SsaRequest`/`SsaCommit` messages
-(§5.2) carry the exchange.
+(`Deposit`, `DepositData`, `Allocate`, `NotifyDeposit`, `Withdraw`; MUST hide depositor and allocator from withdrawer). `A` deposits ahead of time.
+The binding is an RFC-0009 Session with `UsePIX`; its Session ID is `A`'s 10-byte pseudonym `P`, and all PIX state is kept per `P`. `SsaRequest` and
+`SsaCommit` (§5.2) carry the exchange. The quota price is not on the wire; both sides must agree on it before `A` allocates.
 
 Parameters are **proposed by the Entry** in the `StartSession` PIX parameters word `suite (bits 31–30) | m (29–16) | t+1 (15–8) | surplus (7–0)`
 (suite `0` BabyJubJub, `1` secp256k1). The Exit accepts them unchanged and echoes them in every `SsaRequest` (the Entry terminates on a mismatch), or
-refuses the binding (`UnacceptablePixParams`).
+refuses the Session (`UnacceptablePixParams`). The return path MUST have ≥ 1 hop; a share on a 0-hop SURB is ignored.
 
-Mechanism (per agreement `i`: a non-zero u32, strictly increasing, assigned by the Exit; `i = 0` marks "no share"):
+Mechanism (per agreement `i`: a non-zero u32 assigned by the Exit, strictly increasing for new SSAs, consecutive from 1 recommended; `i = 0` marks "no
+share"):
 
-1. `B` picks scalar `b_i` and sends `ExitCommitmentRequest_i` (`SsaRequest`) with `params`, `i` and `ExitCommitment_i = b_i·BP`.
-2. `A` builds `m` random degree-`t` polynomials `T_i_u` and sends `EntryCommitment_i` (`SsaCommit` messages) with commitments `M_i_r_u = T_i_u_r·BP`:
-   row `r = 0` (constant terms) first, every message repeating the same `PoK_i`, then rows `r ≥ 1` a block of polynomials at a time (full-matrix mode
-   only).
-3. `PoK_i` is a Schnorr proof of knowledge of `s = Σ_u T_i_u_0`, the discrete logarithm of `EntryCommitment_i = Σ_u M_i_0_u`: `R = r·BP`,
-   `c = HS(P||i||EntryCommitment_i||R, "", "HASH_SSA_COMMITMENT_PROOF")`, `z = r + c·s` (fresh `r` per proof); `B` checks
-   `z·BP = R + c·EntryCommitment_i`. It stops an Entry that saw `ExitCommitment_i` from choosing commitments so that it alone knows the SSA key.
-4. Both compute the **session stealth address** `SSA_i = EntryCommitment_i + ExitCommitment_i`. `B` derives a deposit address only after `PoK_i`
-   verifies; `A` runs `Allocate(ChunkPrice, Deposit_Handle, SSA_i)` only after sending the whole commitment; `B` gives up if the allocation does not
-   appear in time.
-5. `A` attaches one `EncryptedShare_i_u { i: u32, u: u16, E_y }` to each SURB, at least `t+1` plus `surplus` per polynomial:
-   `x = HS(SenderKey, P||i||u, "HASH_SSA_POLY_SHARE_SCALAR")` (never 0), `y = T_i_u(x)`, `E_y = E(iv, k, y)` with
-   `(iv, k) = KDF("HASH_SSA_POLY_SHARE", ack_secret, P||i||u)`, where `ack_secret` is the first return-path relayer's acknowledgement secret; `i` and
-   `u` travel in the clear. `B` MUST use share-carrying SURBs when it holds them, oldest first.
-6. When `B` _uses_ a SURB and the first return-path relayer acknowledges, `B` learns `ack_secret` and decrypts `y`. Per-share checks: `i` accepted,
-   `u < m`, `x ≠ 0`, no repeated `x`; full-matrix mode adds the Feldman check `y·BP = Σ_r x^r·M_i_r_u`.
-7. With `t+1` distinct shares of a polynomial, `B` interpolates `T_i_u_0` and checks `T_i_u_0·BP = M_i_0_u`; with all `m` recovered,
-   `SSA_Priv_i = b_i + Σ_u T_i_u_0`, and `B` withdraws from `W`.
+1. `B` picks scalar `b_i` and sends `ExitCommitmentRequest` (`SsaRequest`) with `params`, a batch of `(i, ExitCommitment_i = b_i·BP, Data_i)` entries,
+   `Data_i` being opaque pool data.
+2. `A` checks the request (batch size, `params`, admission rule, then the point: subgroup, not identity), builds `m` random degree-`t` polynomials
+   `T_i_u` and sends `EntryCommitment_i` (`SsaCommit` messages, `r = 0`) with constant-term commitments `M_i_0_u = T_i_u_0·BP`, every message
+   repeating the same `PoK_i`. `B` ignores `r ≠ 0`, and discards a commitment message that fails a check (bad index, invalid or identity point, a
+   different commitment for a filled slot) without closing; it keeps the first `PoK_i` it receives, even from a discarded message.
+3. `PoK_i` is a Schnorr proof of knowledge of `s = Σ_u T_i_u_0`: `R = r·BP`, `c = HS(P||i||EntryCommitment_i||R, "", "HASH_SSA_COMMITMENT_PROOF")`,
+   `z = r + c·s` (fresh `r` per proof); `B` checks `z·BP = R + c·EntryCommitment_i` with the first proof received, and terminates on failure.
+4. Both compute `SSA_i = EntryCommitment_i + ExitCommitment_i`. `A` allocates only after sending the whole commitment; `B` SHOULD terminate if the
+   allocation does not appear by its deposit deadline.
+5. `A` attaches one `EncryptedShare_i_u { i: u32, u: u16, E_y }` to each SURB, `t+1+surplus` per polynomial, all shares of `SSA_i` before any of a
+   later SSA: `x = HS(SenderKey, P||i||u, "HASH_SSA_POLY_SHARE_SCALAR")` (never 0), `y = T_i_u(x)`, `E_y = E(iv, k, y)` with
+   `(iv, k) = KDF("HASH_SSA_POLY_SHARE", ack_secret, P||i||u)`, where `ack_secret` is the first return-path relayer's acknowledgement half-key. `B`
+   uses SURBs as RFC-0004 §4.3 requires: share-carrying first, oldest first.
+6. When `B` _uses_ a SURB and the first return-path relayer acknowledges, `B` learns `ack_secret` and decrypts `y`. Terminating checks: `u < m`,
+   `x ≠ 0`, `y` canonical (`y = 0` valid); a repeated `x` is discarded.
+7. With `t+1` distinct shares of a polynomial, `B` interpolates `T_i_u_0` and checks `T_i_u_0·BP = M_i_0_u` (failure terminates); with all `m`
+   recovered, `SSA_Priv_i = b_i + Σ_u T_i_u_0`, and `B` withdraws from `W`.
 
-Commitment modes: **full-matrix** (Feldman, `m·(t+1)` commitments; each share verified on arrival, so a corrupt one is absorbed by the surplus) or
-**constant-term** (row 0 only, `m` commitments; validity is known only after interpolation, and one corrupt share makes `SSA_i` unrecoverable).
-Constant-term mode is RECOMMENDED where the Exit is the sole reconstructing party, and HOPR uses it.
+Commitments: constant terms only (`m` per SSA); share validity is known per polynomial after interpolation. A full-matrix (Feldman) variant is
+informative only (Appendix 5): not selectable on the wire, not implemented.
 
-Quota: `B` serves `m·(t+1+surplus)` packets per `SSA_i`, i.e. `Q = m·(t+1+surplus)·U` bytes with `U = 1452` B (Session MTU), and MUST refuse a binding
-whose `Q` or dimensions it will not serve. `B` SHOULD start agreement `i+1` before `SSA_i` is complete (at most one ahead); at `i = 2^32−1` a new
-pseudonym is required.
+Quota: `B` serves `m·(t+1+surplus)` packets per `SSA_i`, i.e. `Q = m·(t+1+surplus)·U` bytes with `U = 1452` B, a PIX constant. Every Exit → Entry
+packet on a share-carrying SURB counts, including the Exit's own keep-alive fill. `B` MUST stop fill when it terminates the Session itself and may
+drain only after a close it did not initiate. `B` MUST refuse a Session whose dimensions it cannot reconstruct or for which no batch size `n` puts
+`n·Q` in its range.
 
-HOPR instantiation (Appendices 1–2): BabyJubJub (secp256k1 alternative, fixed at build time, not interoperable), BLAKE3-256, ChaCha20,
-`KDF(c,k,s) = blake3_kdf(c, k || s)`, HS via RFC 9380 `expand_message_xmd` with BLAKE3 (DST = suite ID `BabyJubJub_XMD:BLAKE3_SSWU_RO_` || tag,
-`L = 32`, reduced modulo the group order). Scalars and points 32 bytes (points 33 on secp256k1), `PoK` 64 bytes (65), `EncryptedShare` 38 bytes.
-Defaults `m = 8192` (1–16192), `t+1 = 64` (2–255), `surplus = 16` (`⌈(t+1)/4⌉`): 655 360 packets ≈ 907.5 MiB per SSA and ≈ 262 KB of constant-term
-commitments (≈ 16.8 MB in full-matrix mode). Implementation choices: the Session closes on the first failed interpolation (detected after `t+1`
-packets, ≈ 0.0098 % of the quota); corrupt shares count as adversarial, since a garbled SURB loses its share rather than delivering a corrupt one that
-decrypts; return path ≥ 1 hop; agreement `i+1` starts at 85 % of polynomials recovered; incomplete commitments are dropped after 2 min and
-reconstruction state after 30 min without an acknowledged share.
+Batches, successors and resume (§2.3.8–2.3.12):
 
-Privacy pool (Appendix 3): `W` MAY be the Curvy protocol, a shielded-notes aggregator whose zero-knowledge proofs are efficient over BabyJubJub but
-not over secp256k1. Deposits become opaque shielded notes; `A` allocates to notes owned by `SSA_i`, each SSA key valid for a single note; `B` proves
-possession with `SSA_Priv_i` and collects one or several notes per transaction, keeping the funds shielded or withdrawing them to an EOA. The Exit's
-key, sent in the `SsaRequest` deposit data, is ephemeral and need not be stored.
+- A batch holds `n ≤ 2` SSAs; at most two batches are live.
+- `B` requests the next batch no earlier than `⌈0.85·m⌉` polynomials of the current batch's last SSA recovered (protocol floor).
+- `A` admits a successor only after emitting `E_min` shares of its last SSA and receiving at least `max(1, ⌊μ − 4σ⌋)` packets from `B` (binomial bound
+  at the tolerated share loss `L`); otherwise it drops the request silently.
+- Repeats are idempotent: no new commitment or allocation; commitments are re-sent after 3 s. `B` re-sends unanswered requests (opening twice,
+  successors every 3 s).
+- `B` asks for missing commitment runs after 3 s of quiet; `A` re-sends identical commitments and proof, at most 8 times per SSA.
+- A resume (RFC-0009 `SessionResumed`) keeps the PIX state of `P`. If `B` refuses it (`NotResumable`), answers with a fresh Session, or `A` lacks its
+  state, `A` forgets the state and changes pseudonym, closing with `NotResumable` in the last two cases.
+- Errors: `UnacceptablePixParams`, `Busy`, `DepositNotReceived`, `Unknown`, `NotResumable`.
+- Timers (SHOULD): commitment 20 s and deposit 60 s (× batch size), recovery idle 60 s, share silence 360 s, hard limit 4 h, 10 000 packets before
+  funding, 2 048 without progress.
+
+HOPR instantiation (Appendices 1–2): BabyJubJub (secp256k1 alternative, fixed at build time, not interoperable), BLAKE3-256, IETF ChaCha20 (counter
+0), `KDF(c,k,s) = blake3_derive_key(c, k || s)` read for 44 bytes `iv(12) || k(32)`, HS via RFC 9380 `expand_message_xmd` with BLAKE3 (DST = suite ID
+`BabyJubJub_XMD:BLAKE3_SSWU_RO_` || tag, `L = 32`, reduced modulo the group order). Scalars and points 32 bytes (points 33 on secp256k1), `PoK` 64
+bytes (65), `EncryptedShare` 38 bytes. Defaults `m = 4096` (1–16192), `t+1 = 32` (2–255), `surplus = 79` (derived: fewest surplus shares for 99 % SSA
+recovery at 50 % share loss): 454 656 packets ≈ 629.6 MiB per SSA; default Exit quota range ≈ 157.4–629.6 MiB. The Exit terminates on the first failed
+check, and when more than 25 % of ≥ 16 384 useful shares fall outside the front SSA. The Entry accepts at most 2 SSAs per request. Cost model,
+detection latency, commitment sizes (≈ 131 KB constant-term) and lifetimes are informative (Appendix 4).
+
+Privacy pool (Appendix 3): `W` MAY be the Curvy shielded pool (BabyJubJub). `B` sends a 65-byte scan identity `(K, V)` per SSA as deposit data; `A`
+allocates a note owned by `SSA_i` and sealed for it; `B` counts committed, final notes and withdraws them with `SSA_Priv_i` to an Ethereum address.
+The circuits are not verified.
 
 Properties: payment is conditional on **actual reply-path handover** (packet-layer proof, not end-to-end delivery); the pool hides who paid whom; the
-Entry cannot retract an allocation, nor be made to accept a quota it did not propose. Forward and return paths SHOULD each have ≥1 relay; a 0-hop
-return path discloses no `ack_secret`, so no share can be decrypted.
+Entry cannot retract an allocation, nor be made to accept a quota it did not propose. Known limits: the Exit can withhold about `L` (≈ 50 % at the
+defaults) of the packets the successor rule measures, and a resume is authorised by the pseudonym alone.
 
 ## 8. Economic Reward System (RFC-0007)
 
