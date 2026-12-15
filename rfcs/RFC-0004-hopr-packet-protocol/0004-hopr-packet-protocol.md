@@ -136,7 +136,8 @@ The parameters of this version:
 | User payload of a packet without SURBs, at most           | 3246                           |
 | SURBs per packet, at most                                 | 8 (= ⌊3246 / 402⌋)             |
 | `ReplayTag`                                               | 16                             |
-| Relays per path (`N`)                                     | 0 to 3                         |
+
+Relays per path (`N`): 0 to 3.
 
 ### 2.3. Transport and compatibility
 
@@ -539,7 +540,8 @@ Generations (`generation`, a `u8`):
 
 - Generation `a` is newer than `b` iff `a != b` and `(a - b) mod 256 < 128`.
 - A creator MUST stamp the same generation on every SURB of one packet.
-- A creator MUST advance the generation by 1 (mod 256) when it changes the return paths of a pseudonym.
+- A creator MUST advance the generation by 1 (mod 256) when the replier is to discard the SURBs it holds for the pseudonym, e.g. after a relay on
+  their return paths failed. A return-path change alone does not advance it.
 
 On receiving SURBs for a pseudonym, with `g` the generation of the first SURB, a replier MUST:
 
@@ -550,8 +552,8 @@ On receiving SURBs for a pseudonym, with `g` the generation of the first SURB, a
 
 Lifetimes:
 
-- A replier SHOULD keep the SURBs of a pseudonym until it has received no SURBs for that pseudonym for 600 s (RECOMMENDED value).
-- A creator SHOULD keep a `ReplyOpener` for 3600 s after creating it (RECOMMENDED value).
+- A creator SHOULD keep the `ReplyOpener`s of a pseudonym until it has sent no SURBs and received no reply for it for 600 s, and each `ReplyOpener`
+  for at most 3600 s (RECOMMENDED values).
 
 ## 5. Packet processing
 
@@ -561,8 +563,8 @@ corresponding to the public key `Phop` of the peer processing the packet.
 A received frame MUST be exactly `|HOPR_Packet|` (3669) bytes: `Alpha` (32) || `Header` (257) || `EncPayload` (3248) || `Ticket` (132). As per section
 3.5, the order of the fields in `HOPR_Packet` is canonical, therefore the `Ticket` starts exactly at |HOPR_Packet| - |Ticket| byte-offset.
 
-The resulting Meta packet is processed first, and if this processing is successful, the `Ticket` is validated as well, as defined in
-[RFC-0005](../RFC-0005-proof-of-relay/0005-proof-of-relay.md).
+The resulting Meta packet is processed first, and if this processing is successful, the `Ticket` is validated as well (relays only, section 5.4), as
+defined in [RFC-0005](../RFC-0005-proof-of-relay/0005-proof-of-relay.md).
 
 If any of the operations fail, the packet MUST be rejected. Section 5.4 says which rejected packets are acknowledged.
 
