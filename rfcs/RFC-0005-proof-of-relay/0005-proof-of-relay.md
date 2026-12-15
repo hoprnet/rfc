@@ -137,7 +137,7 @@ The fixed‑length byte string returned by the channel ID function is called `Ch
 
 Funding:
 
-- A channel A -> B MUST always be initiated and funded by A.
+- A channel A -> B MUST always be initiated by A.
 - Each deposit MUST be at least `MIN_USED_BALANCE` and at most `MAX_USED_BALANCE` (anti-spam).
 - Funding a `PENDING_TO_CLOSE` channel MUST fail.
 - Funding an `OPEN` channel adds the deposit to `balance`.
@@ -189,9 +189,9 @@ Ticket {
 ```
 
 - All multi-byte unsigned integers MUST use big-endian encoding.
-- The ticket carries no channel ID. The recipient MUST compute `channel_id = H(addr_issuer || counterparty)`, where `addr_issuer` is the address of
-  the expected issuer.
-- A recipient MUST reject a ticket with `amount` >= 10^25.
+- The ticket carries no channel ID. A relay MUST compute `channel_id = H(addr_issuer || counterparty)`, where `addr_issuer` is the address of the
+  expected issuer.
+- A relay MUST reject a ticket with `amount` >= 10^25.
 - `ECPoint` is a unique, one-way 20-byte encoding of a point on `E` (Appendix 1).
 
 The signature MUST be an ECDSA signature on `E` by the issuer's chain key, in the ERC-2098 compact encoding [05]: `r` and `s` are big-endian and the
@@ -252,7 +252,7 @@ ProofOfRelayString_i {       // 53 bytes, for 1 <= i <= n-1
 1. `own_i = HS(SharedSecret_i, "HASH_KEY_OWN_KEY")`
 2. `ack_i = HS(SharedSecret_i, "HASH_KEY_ACK_KEY")`
 3. `hint_i = MUL(ack_i, G)`
-4. `challenge_i = MUL(own_i + ack_{i+1}, G)` encoded as `ECPoint` for `i < n`; `challenge_n` is 20 uniformly random bytes.
+4. `challenge_i = MUL(own_i + ack_{i+1}, G)` encoded as `ECPoint` for `i < n`; `challenge_n` is any 20 bytes and MAY be random.
 
 Then `ProofOfRelayValues = (n, hint_1, challenge_1)` and `ProofOfRelayString_i = (challenge_{i+1}, hint_{i+1})` for `1 <= i <= n-1`.
 
@@ -343,7 +343,7 @@ Acknowledgement {             // 96 bytes
   [RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md).
 - A random acknowledgement has a uniformly random non-zero scalar of `E` as `half_key` and is signed as above.
 
-`N_i` acknowledges a packet to the node it received the packet from as follows:
+`N_i` MUST acknowledge a packet to the node it received the packet from as follows; "none" means it MUST NOT acknowledge it:
 
 | Outcome at `N_i`                                                                         | Acknowledgement                                 |
 | ---------------------------------------------------------------------------------------- | ----------------------------------------------- |
@@ -374,7 +374,7 @@ A relay SHOULD keep unacknowledged tickets for at least 30 s (RECOMMENDED value)
 
 - `S` MAY verify the acknowledgement of `N_1`: `MUL(half_key, G)` MUST equal `hint_1` from `ProofOfRelayValues`. `S` MAY use a match as a delivery
   signal for the first hop.
-- [RFC-0012](../RFC-0012-protocol-for-incentivization-of-exits/0012-protocol-for-incentivization-of-exits.md) makes this check REQUIRED for PIX.
+- [RFC-0012](../RFC-0012-protocol-for-incentivization-of-exits/0012-protocol-for-incentivization-of-exits.md) relies on this check for PIX.
 
 #### 5.5.4. Derivation of VRF parameters for an Acknowledged ticket
 
@@ -407,7 +407,7 @@ An acknowledged ticket is _winning_ iff `luck <= encoded_win_prob`, where `luck`
 
 - `response`: 32-byte big-endian scalar (`ECScalar`).
 - `signature`: the ticket's 64-byte signature.
-- `encoded_win_prob` `w > 0` encodes the probability `(w + 1) / 2^56`; `w = 0` encodes 0 and `w = 2^56 - 1` encodes 1.
+- `encoded_win_prob` `w > 0` encodes the probability `(w + 1) / 2^56`, so `w = 2^56 - 1` encodes 1. Nodes treat `w = 0` as 0.
 - Only a winning ticket's `amount` is claimable.
 
 ### 6.2. Claiming a winning ticket
@@ -428,7 +428,6 @@ The redeemer submits:
 | VRF         | `V`, `s`, `h`, `A`                                                |
 | Witnesses   | `MUL(s, B)`, `MUL(h, V)`, `MUL(s, G)`, `MUL(h, A)`                |
 
-The ledger lacks EC scalar multiplication, so it checks each witness against its own computation and then uses it.
 
 The ledger MUST reject the redemption unless all of the following hold:
 
@@ -438,17 +437,17 @@ The ledger MUST reject the redemption unless all of the following hold:
 4. `index` is at least the channel's `ticket_index`.
 5. The channel's `balance` is at least `amount`.
 6. The ticket is winning (Section 6.1).
-7. The VRF verifies: `h` and `s` are less than the group order; `V` and `A` are on `E`; the address of `A` is `addr`; and with
-   `B = HC(addr || H_ticket, dst)`, `R_B = MUL(s, B) - MUL(h, V)` and `R_G = MUL(s, G) - MUL(h, A)`, `h` equals
+7. The VRF verifies: each witness equals the product it names; `h` and `s` are less than the group order; `V` and `A` are on `E`; the address of
+   `A` is `addr`; and with `B = HC(addr || H_ticket, dst)`, `R_B = MUL(s, B) - MUL(h, V)` and `R_G = MUL(s, G) - MUL(h, A)`, `h` equals
    `HS_V(addr || A || V || R_G || R_B || H_ticket, dst)`.
 8. With `H_ticket` computed using the `ECPoint` encoding of `MUL(response, G)` as `challenge`, the signer `Q` recovered from `signature` satisfies
-   `H(Q || addr) = channel_id`. This also checks that the response solves the challenge and that the redeemer is the channel destination.
+   `H(Q || addr) = channel_id`.
 
 On success the ledger:
 
 1. sets the channel's `ticket_index` to `index + 1`
 2. decreases the channel's `balance` by `amount`
-3. adds `amount` to the balance of the channel redeemer -> issuer if that channel is not `CLOSED`, and otherwise transfers `amount` to the redeemer
+3. adds `amount` to the balance of the channel redeemer -> issuer if that channel is not `CLOSED`, and otherwise transfers `amount` to the caller
 
 ## 7. Appendix 1
 
