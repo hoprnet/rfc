@@ -23,13 +23,9 @@ mixnet nodes (see RFC-0003).
 
 ## 1.1 Motivation
 
-The HOPR protocol as defined in RFC-0004 and the Proof of Relay as defined in RFC-0005 allow incentivization of individual mixnet nodes. The recipient
-of the mixnet traffic (sometimes called the Exit node), however, does not receive any incentives at all. This might be a limiting factor in situations
-when the sender of the mixnet traffic (sometimes called the Entry node) asks for certain actions to be performed by the Exit node on the Entry's
-behalf. In that case, the Exit node does not receive any in-protocol incentives for this particular action.
-
-This is the primary motivation of this RFC, to build an additional sub-protocol that allows incentivization of the Exit node, and is, to some degree
-conditional.
+- RFC-0004 and RFC-0005 incentivise the relays of mixnet traffic; its recipient, the Exit node, earns nothing in-protocol.
+- An Entry node may ask the Exit to act on its behalf, e.g. to serve traffic back to it.
+- PIX is a sub-protocol through which the Entry pays the Exit, conditional on the traffic the Exit returns (Section 1.3).
 
 ## 1.2 Notation
 
@@ -90,20 +86,23 @@ The PIX protocol aims to fulfil the following goals:
 
 ## 2.1 Setup
 
-Let `C` be an algebraic curve over a finite field `F`, with (sub)group of large order, such that the Diffie-Hellman problem in that (sub)group is
-difficult (and MUST BE equivalent to at least 128-bit security). Most commonly, `C` could be an elliptic curve or an Edwards curve with large
-prime-order (sub)group.
+An instantiation of PIX fixes:
 
-Let `P[x, t]` denote a polynomial of degree `t` over the finite field `F`, with variable `x`.
+| Symbol                                 | Meaning                                                                                                                       |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `C`, `F`                               | a curve over the finite field `F` with a large-order (sub)group whose Diffie-Hellman problem has at least 128-bit security     |
+| `BP`                                   | the generator of that (sub)group                                                                                              |
+| `EncodedPoint`                         | the wire encoding of a group element; SHOULD be compact (compressed)                                                         |
+| `P[x, t]`                              | a polynomial of degree `t` over `F` in `x`                                                                                    |
+| `H`                                    | a fixed-size cryptographic hash function                                                                                      |
+| `E(iv, k, m)`, `D(iv, k, m)`           | symmetric encryption and decryption of `m` under key `k` and IV `iv`                                                         |
+| `KDF(c, k, s)`                         | key derivation from high-entropy key material `k`, context string `c` and optional salt `s`, expanded to the output size      |
+| `HS(m, d, t)`                          | hash to a field element of `F` from message `m`, binding data `d` (MAY be empty) and domain-separation tag `t`                |
+| `PoK(x, X, d)`, `PoKVerify(PoK, X, d)` | non-interactive proof of knowledge of `x` with `X = x * BP`, bound to `d`, and its verification (Section 2.3.3.1)             |
+| `W`                                    | the privacy pool (Section 2.2)                                                                                                |
 
-Let `H` be a cryptographic hash function, with a fixed size.
-
-The `E(iv, k, m)` and `D(iv, k, m)` operations denote encryption and decryption of a message `m` using a symmetric cipher with secret key `k` and IV
-`iv`.
-
-The Protocol for Incentivization of eXits (PIX) is strictly defined between 3 entities: Entry node `A` (also called Client), Exit node `B` (also
-called Server) and certain "privacy pool" `W` and governs their interaction to fulfil the goals from Section 1.3. We assume the Entry and Exit nodes
-to be HOPR nodes as defined in RFC-0002.
+PIX runs between the Entry node `A` (client), the Exit node `B` (server) and `W`, to meet the goals of Section 1.3. `A` and `B` are HOPR nodes
+(RFC-0002).
 
 Path rules:
 
@@ -113,34 +112,17 @@ Path rules:
 - `B` MUST refuse a PIX offer whose return path has 0 hops (`UnacceptablePixParams`, Section 2.3.11).
 - `B` MUST ignore a share carried by a 0-hop SURB (RFC-0004).
 
-The specific selection of `C`, `F`, `H` , `E`, `D` and a choice of a privacy pool `W` define a concrete instantiation of PIX.
-
-Let `PoK(x, X, d)` denote a non-interactive proof of knowledge of the discrete logarithm `x` of a group element `X = x * BP`, bound to auxiliary data
-`d`, and let `PoKVerify(PoK, X, d)` denote its verification. The concrete construction used by this RFC is given in Section 2.3.3.1.
-
-The points on `C` (group elements) can be represented in a certain encoded form (`EncodedPoint`) that SHOULD BE efficient for over-the-wire transfers
-(typically in a compressed form). Assume that `BP` is the base point of large order on `C` (large order (sub)group generator).
-
-A Key Derivation Function `KDF(c, k, s)` allows generation of secret key material from a high-entropy pre-key `k`, context string `c`, and a salt `s`:
-`KDF(c, k, s)`. KDF will perform the necessary expansion to match the size required by the output. The Salt `s` argument is optional and MAY be
-omitted.
-
-Let the Hash to Field (Scalar) operation `HS(m, d, t)` which computes a field element of `F` from a message `m`, additional binding data `d` that is
-hashed alongside `m`, and a domain-separation tag `t`. The `d` argument MAY be empty.
-
 ## 2.2 Privacy Pool operations
 
 The Privacy Pool `W` is abstracted out from this RFC as a black-box offering these operations:
 
 | Operation                                             | Caller | Effect                                                                                                 |
 | ----------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------ |
-| `Deposit(Amount) -> Deposit_Handle`                   | `A`    | Puts funds into `W`, ahead of any Session.                                                             |
+| `Deposit(Amount) -> Deposit_Handle`                   | `A`    | Puts funds into `W`, ahead of any Session; `Deposit_Handle` is abstract (e.g. a zero-knowledge note).  |
 | `DepositData(P, i) -> Data_i`                         | `B`    | Produces opaque, pool-specific data for one SSA. `B` sends it to `A` with the `ExitCommitmentRequest`. |
 | `Allocate(Amount, Deposit_Handle, Address, Data_i)`   | `A`    | Moves `Amount` of a deposit to `Address`, using `Data_i`.                                              |
 | `NotifyDeposit(Address, MinAmount)`                   | `B`    | Completes once the allocations to `Address` add up to at least `MinAmount`.                            |
 | `Withdraw(Address, PkPoP_Address, WithdrawalAddress)` | `B`    | Moves the allocations of `Address` to `WithdrawalAddress`, given a proof of possession of its key.     |
-
-`Deposit_Handle` is an abstraction; it can be realised, e.g., via zero-knowledge proving.
 
 To satisfy the goals of PIX in Section 1.3, `W` MUST ensure the anonymity of the depositor and allocator towards the withdrawer. The use of a
 `Deposit_Handle` MUST NOT be linkable to the Entry node.
@@ -153,26 +135,23 @@ The price of a quota (Section 2.3.7) is not carried by this protocol:
 
 ## 2.3 Protocol flow
 
-The protocol starts by the Entry node `A` making a deposit via `Deposit` call to `W`, depositing a certain amount of incentives. It keeps its
-`Deposit_Handle`. This is typically done ahead of time, before `A` even knows about an Exit `B`.
-
-Once `A` chooses `B` as its Exit, `A` MAY start a Session with `B` (RFC-0009). The binding uses `A`'s return path pseudonym `P` (RFC-0004), which
-stays fixed for the Session. All PIX state of both parties is kept per `P` (Section 2.3.10). `A` proposes the PIX parameters at Session start
-(Appendix 2).
-
-The protocol follows to perform the first `SSA_Agreement_1` between `A` and `B`:
+- `A` deposits into `W` (`Deposit`), typically before it knows `B`, and keeps the `Deposit_Handle`.
+- `A` MAY then start a Session with `B` (RFC-0009), proposing the PIX parameters (Appendix 2).
+- The binding uses `A`'s return-path pseudonym `P` (RFC-0004), fixed for the Session; all PIX state is kept per `P` (Section 2.3.10).
+- The agreements `SSA_Agreement_1`, `SSA_Agreement_2`, ... follow.
 
 ### 2.3.1 The `SSA_Agreement_i`:
 
 1. The `B` sends the `ExitCommitmentRequest_i`.
 2. If `A` never receives `ExitCommitmentRequest_i` from `B`, it MUST not carry on with the next steps.
-3. Upon receiving `ExitCommitmentRequest_i` (see Section 2.3.2), `A` MUST check it, in the order b), c), a):
-   - a) `ExitCommitment_i` MUST decode to a point of the large order (sub)group of `C` and MUST NOT be the identity element;
-   - b) `params` MUST equal the value `A` proposed at Session start (Section 2.3.7);
-   - c) the request MUST pass the admission rule of Section 2.3.8.
+3. Upon receiving `ExitCommitmentRequest_i` (Section 2.3.2), `A` MUST check, in this order:
+   - a) the batch holds no more SSAs than `A` accepts (Section 2.3.8);
+   - b) `params` equals the value `A` proposed at Session start (Section 2.3.7);
+   - c) the request passes the admission rule of Section 2.3.8;
+   - d) `ExitCommitment_i` decodes to a point of the large order (sub)group of `C` and is not the identity element.
 
-   If b) or a) fails, `A` MUST terminate the Session (cancelling the binding with common `P`). If c) fails, `A` MUST drop the request without reply
-   and skip a). Otherwise `A` MUST respond with `EntryCommitment_i`.
+   If a), b) or d) fails, `A` MUST terminate the Session. If c) fails, `A` MUST drop the request without reply and skip d). Otherwise `A` MUST respond
+   with `EntryCommitment_i`.
 4. `A` computes its own half of the SSA as `EntryCommitment_i = M_i_0_0 + M_i_0_1 + ... + M_i_0_(m-1)`, i.e. the sum of the commitments to the
    constant terms of all `m` polynomials, and the corresponding `PoK_i` (see Section 2.3.3.1). `A` knows the discrete logarithm of
    `EntryCommitment_i`, namely `SSA_Priv_i - b_i`.
@@ -201,10 +180,10 @@ The communication between `A` (with pseudonym `P`) and `B` continues as specifie
 - While `A` has shares left, it MUST attach one `EncryptedShare_i_u` to each SURB it sends to `B` under `P` (Section 2.3.4), `t+1+surplus` shares for
   each `u = 0..m`.
 - `A` MUST emit all `m*(t+1+surplus)` shares of `SSA_i` before any share of a later SSA. `B` MAY terminate the Session if `A` does not (Appendix 2).
-- When `B` sends a packet to `A`, it MUST use a SURB of `P` that carries an `EncryptedShare_i_u` if it holds one, and SHOULD use such SURBs oldest
-  first.
+- `B` uses the SURBs of `P` in the order RFC-0004 §4.3 requires: share-carrying SURBs first, oldest first.
 - Once the first relayer of the return path acknowledges the packet, `B` decrypts `EncryptedShare_i_u` into `Share_i_u` (Section 2.3.5).
-- `B` MUST validate every `Share_i_u` as in Sections 2.3.5 and 2.3.6. On a termination for a failed check, `B` stops fill to `P`; it need not discard
+- `B` MUST validate every `Share_i_u` as in Sections 2.3.5 and 2.3.6.
+- `B` MUST stop fill when it terminates the Session itself; it MAY drain only after a close it did not initiate (Section 2.3.7). It need not discard
   the SURBs of `P`.
 - Once `B` holds `t+1` distinct shares for some `i` and `u`, it MAY turn them into `SSA_Priv_i_u` (Section 2.3.6). Shares are distinct when their `x`
   values differ; a repeated `x` MUST be discarded.
@@ -219,10 +198,11 @@ The following sections give details how are the individual steps from the `SSA_A
 
 ### 2.3.2 Generation of `ExitCommitmentRequest_i` at the Exit
 
-The Exit node generates the `ExitCommitmentRequest` as follows:
+For each SSA `i` of a request, `B`:
 
-It chooses a random scalar `b_i` (via a CSPRNG) and computes `ExitCommitment_i = b_i * BP` where `BP` is the point of large order on curve `C`, and
-stores `b_i` associated with the pseudonym `P` and `i`. It obtains `Data_i = DepositData(P, i)` from `W`.
+1. chooses a random scalar `b_i` (CSPRNG) and computes `ExitCommitment_i = b_i * BP`;
+2. stores `b_i` under `(P, i)`;
+3. obtains `Data_i = DepositData(P, i)` from `W`.
 
 Index rules:
 
@@ -266,18 +246,14 @@ retransmission request (Section 2.3.9) carries missing runs instead of entries (
 
 ### 2.3.3 Generation of `EntryCommitment_i` at the Entry
 
-The Entry node creates this message once it learns `i` and the `params` value from the `ExitCommitmentRequest` message, and has checked them (Section
-2.3.1 step 3).
+Once it has checked the request (Section 2.3.1 step 3), `A`:
 
-The Entry generates `m` polynomials, each of degree `t` with (`t+1`) random coefficients (using a CSPRNG) from `F`:
-`T_i_0_0, T_i_0_1, ... T_i_0_t, T_i_1_0, T_i_1_1, ... T_i_(m-1)_t` (`T_i_j_k` marks k-th coefficient of the j-th polynomial `T` for i-th SSA
-agreement), The entire j-th polynomial of i-th SSA agreement is then `T_i_j[x] = T_i_j_0 + T_i_j_1 * x + ... + T_i_j_t * x^t`. Entry node stores these
-polynomials also indexed by pseudonym `P`
+1. generates `m` polynomials `T_i_u[x] = T_i_u_0 + T_i_u_1 * x + ... + T_i_u_t * x^t`, `u = 0..m`, each with `t+1` random coefficients from `F`
+   (CSPRNG), and stores them under `P`;
+2. commits to each constant term: `M_i_0_u = T_i_u_0 * BP`. Only constant terms are committed to (other coefficients: Appendix 5).
 
-The Entry commits to the constant term of each polynomial: `M_i_0_u = T_i_u_0 * BP` for `u = 0..m`. Validity of the shares is checked per polynomial
-after interpolation, by opening `M_i_0_u` (Section 2.3.6); a faulty share is detected only after `t+1` shares of its polynomial and cannot be singled
-out. Commitments to the other coefficients are not needed: the incentive is protected by `PoK_i` (Section 2.3.3.1) and the interpolation, and the Exit
-is the sole reconstructing party.
+Share validity is checked per polynomial after interpolation, by opening `M_i_0_u` (Section 2.3.6); a faulty share is detected only after `t+1`
+shares of its polynomial and cannot be singled out.
 
 ```
 struct EntryCommitment_i {
@@ -296,15 +272,15 @@ struct EntryCommitment_i_r {
 	i: u32,
 	r: u16,                              // coefficient index; 0
 	PoK_i: Option<ProofOfKnowledge>,
-	M_i_r: slice of M_i_r, each commitment with its polynomial index
+	M_i_r: slice of M_i_0, each commitment with its polynomial index
 }
 ```
 
 - `A` sends these messages with `r = 0`. `B` MUST ignore any message with `r != 0`, SHOULD do so without decoding it, and MUST NOT treat it as an
   error.
 - Each message carries the polynomial index with every commitment; the arrival order does not matter.
-- `PoK_i` is present exactly when `r = 0`. `A` MUST attach the same `PoK_i` to every message, so no single lost message strands the agreement; `B`
-  keeps the first `PoK_i` it receives and ignores the rest.
+- `PoK_i` is present exactly when `r = 0`. `A` MUST attach the same `PoK_i` to every message, so no single lost message strands the agreement.
+- `B` keeps the first `PoK_i` it receives for an SSA, even from a message it then discards (Section 2.3.1 step 8), and ignores the rest.
 - Implementations MAY deny `t` and `m` for which a single message could carry no commitment.
 
 #### 2.3.3.1 Proof of knowledge of the Entry commitment
@@ -338,59 +314,48 @@ z * BP == R + c * EntryCommitment_i
 
 A malformed proof and a proof that fails this equation MUST be treated identically.
 
-Without `PoK_i` an Entry that saw `ExitCommitment_i` could pick commitments whose `SSA_i` key only it knows; a proof over the sum suffices, and the
-Exit, which commits first, needs none.
-
 ### 2.3.4 Generation of `EncryptedShare_i_u` at the Entry
-
-Once the Entry `A` has generated the polynomials of `SSA_i`, it attaches shares `EncryptedShare_i_u`, `u = 0..m`, to the SURBs it sends to `B`, in the
-order of Section 2.3.1.
-
-`EncryptedShare_i_u` therefore denotes a share of the `u`-th polynomial belonging to the `i`-th SSA agreement bound to pseudonym `P`. Note `u` MUST be
-an unsigned 16-bit number.
 
 Share rules:
 
+- `EncryptedShare_i_u` is a share of polynomial `u` (a `u16`) of `SSA_i` under `P`.
+- `A` attaches shares to the SURBs it sends to `B` from the moment it has generated the polynomials of `SSA_i`, in the order of Section 2.3.1.
 - Shares are not numbered on the wire: a share is identified by its `x` value, derived from the SURB it travels with.
 - `A` emits `t+1+surplus` shares for each `u` and `i`. The `surplus` shares absorb lost shares and are part of the quota (Section 2.3.7).
 - The surplus does not absorb a corrupt share, which is detected only after interpolation (Section 2.3.6).
 
-To generate `EncryptedShare_i_u` for some `i > 0`, `0 <= u < m` and pseudonym `P`, the Entry `A` first computes `Share_i_u` as follows:
+To build `EncryptedShare_i_u` for `i > 0`, `0 <= u < m` and pseudonym `P`, `A`:
 
-1. `A` chooses `x = HS(SenderKey, P || i || u, "HASH_SSA_POLY_SHARE_SCALAR")` where `SenderKey` is taken from the SURB the resulting
-   `EncryptedShare_i_u` will be associated with - see RFC-0004, `i` is encoded as a 32-bit big-endian integer and `u` as a 16-bit big-endian integer.
-   If `x = 0`, the share MUST NOT be generated, as it would disclose the polynomial's constant term.
-2. It evaluates polynomial `T_i_u` associated with pseudonym `P` at `x` over `F`: `y = T_i_u[x] = T_i_u_0 + T_i_u_1 * x + ... + T_i_u_t * x^t`
-3. It constructs `Share_i_u` as:
+1. computes `x = HS(SenderKey, P || i || u, "HASH_SSA_POLY_SHARE_SCALAR")`, with `SenderKey` from the SURB the share will travel with (RFC-0004), `i`
+   as a 32-bit and `u` as a 16-bit big-endian integer. If `x = 0`, the share MUST NOT be generated, as it would disclose the constant term;
+2. evaluates `y = T_i_u[x]` over `F` (`|y| = |x|`), giving `Share_i_u`:
 
-```
-Share_i_u {
-	i: u32
-	u: u16,
-	y: [u8; |y|]
-}
-```
+   ```
+   Share_i_u {
+   	i: u32,
+   	u: u16,
+   	y: [u8; |y|]
+   }
+   ```
 
-Note, that `|x| = |y|` since they both belong to the same finite field `F`.
+3. derives `(iv, k) = KDF("HASH_SSA_POLY_SHARE", ack_secret, P || i || u)`, first `iv` then `k`, where `ack_secret` is the half-key that the first
+   relayer of the return path from `B` to `A` discloses in its acknowledgement (RFC-0005);
+4. encrypts `E_y = E(iv, k, y)`;
+5. builds:
 
-The `KDF` is used to derive `(iv, k) = KDF("HASH_SSA_POLY_SHARE", ack_secret, P || i || u)` in order (first `iv` then `k`), where `ack_secret` is the
-half-key that the first relayer of the return path from `B` to `A` discloses in its acknowledgement (RFC-0005).
+   ```
+   EncryptedShare_i_u {
+   	i: u32,
+   	u: u16,
+   	E_y: [u8; |E_y|]
+   }
+   ```
 
-Subsequently, the value `y` is encrypted as `E_y = E(iv, k , y)`.
+Placement:
 
-4. The `EncryptedShare_i_u` is constructed as:
-
-```
-EncryptedShare_i_u {
-	i: u32
-	u: u16,
-	E_y: [u8; |E_y|]
-}
-```
-
-The `EncryptedShare_i_u` is attached as additional recipient data (after `PoRValues` in the SURB, RFC-0004) to the corresponding SURB, with individual
-members encoded in the given order. Every SURB carries such a slot; a SURB without a share carries it zeroed, so its `i` is 0. Only `E_y` is
-encrypted; `i` and `u` travel in the clear, as the Exit needs them before it holds `ack_secret`.
+- `EncryptedShare_i_u` is the SURB's PIX slot, after `PoRValues` (RFC-0004), its members encoded in the order given.
+- Every SURB carries the slot; a SURB without a share carries it zeroed, so its `i` is 0.
+- Only `E_y` is encrypted; `i` and `u` travel in the clear, as `B` needs them before it holds `ack_secret`.
 
 ### 2.3.5 `EncryptedShare_i` decryption and verification
 
@@ -417,24 +382,11 @@ A share that passes checks 1 to 6 is retained; Section 2.3.6 settles its validit
 
 ### 2.3.6 Recovery of `SSA_Priv_i_u` and `SSA_Priv_i` at the Exit
 
-Once the Exit `B` determines at least `t+1` distinct `(x, y)`-pairs for a given `i`, `u`, as per previous section, it can recover `SSA_Priv_i_u` by
-executing Lagrange interpolation of the `T_i_u[x]` polynomial using those pairs as inputs.
-
-The interpolation will yield the constant term `T_i_u_0` which is equal to `SSA_Priv_i_u`.
-
-`B` MUST then check that the recovered value opens the polynomial's constant-term commitment:
-
-```
-SSA_Priv_i_u * BP == M_i_0_u
-```
-
-If the opening or the interpolation fails, `B` MUST terminate the Session. Error correction over the shares is not specified.
-
-Once all polynomials `T_i_0`, `T_i_1`, ..., `T_i_(m-1)` are interpolated, the `SSA_Priv_i_0`, ..., `SSA_Priv_i_(m-1)` are determined. `B` SHOULD
-release the coefficient commitments and the collected shares of a polynomial as soon as it is interpolated and checked, since neither is needed
-afterwards.
-
-The `SSA_Priv_i` is the sum `b_i + SSA_Priv_i_0 + SSA_Priv_i_1 + ... + SSA_Priv_i_(m-1)`, where `b_i` is the value generated in Section 2.3.2.
+1. With at least `t+1` distinct `(x, y)` pairs for `(i, u)` (Section 2.3.5), `B` interpolates `T_i_u` (Lagrange) and obtains its constant term,
+   `SSA_Priv_i_u = T_i_u_0`.
+2. `B` MUST check that it opens the constant-term commitment: `SSA_Priv_i_u * BP == M_i_0_u`.
+3. If the opening or the interpolation fails, `B` MUST terminate the Session. Error correction over the shares is not specified.
+4. With all `m` polynomials recovered, `SSA_Priv_i = b_i + SSA_Priv_i_0 + SSA_Priv_i_1 + ... + SSA_Priv_i_(m-1)`, with `b_i` from Section 2.3.2.
 
 ### 2.3.7 Expressed data quota
 
@@ -443,10 +395,13 @@ The `m`, `t+1` and `surplus` values of Section 2.3.2 constitute a _quota_ of dat
 - `B` needs `t+1` distinct valid shares for each of the `m` polynomials before it can compute `SSA_Priv_i`, so it has to use at least `m*(t+1)`
   share-carrying SURBs.
 - `A` emits its `surplus` shares whether or not any are lost, so `B` serves `m * (t+1+surplus)` packets per `SSA_i`.
-- The quota in bytes is `Q = m * (t+1+surplus) * U`, where `U` is the number of payload bytes priced per packet (Appendix 1).
+- The quota in bytes is `Q = m * (t+1+surplus) * U`, where `U = 1452` is the number of bytes each packet counts for in the quota, a constant of
+  this protocol.
 - Every packet `B` sends to `A` over a share-carrying SURB uses up one packet of the quota, including fill: fill completes a funded SSA when the
   application sends too little.
-- `B` MAY send fill while it holds share-carrying SURBs of a funded SSA, also after the Session has closed, unless it terminated for a failed check.
+- `B` MAY send fill while it holds share-carrying SURBs of a funded SSA.
+- `B` MUST stop fill when it terminates the Session itself. After a close it did not initiate, it MAY drain: keep sending fill over the SURBs it holds
+  until the funded SSA is complete.
 
 Acceptance at Session start:
 
@@ -516,10 +471,9 @@ request unchanged:
 - When a Session is resumed (RFC-0009 `SessionResumed`), both parties keep the PIX state of `P` and continue it. `B` sends no new opening request; its
   next request is the successor of the batches already committed.
 - `B` resumes only under the same `params` and batch size as the original Session.
-- If `B` refuses a resume (`NotResumable`), or answers it with a fresh Session, `A` MUST forget the PIX state of `P` and continue under a new
-  pseudonym.
-- `A` MUST forget the PIX state of `P`, send `NotResumable` and close when its resume attempt is answered with a fresh Session, or with
-  `SessionResumed` while `A` no longer holds both its committed indices and its polynomial state for `P`.
+- `A` MUST forget the PIX state of `P` and continue under a new pseudonym when `B` refuses a resume (`NotResumable`), when the resume is answered
+  with a fresh Session, or when `A` lacks its committed indices or its polynomial state for `P`; in the last two cases `A` MUST also close with
+  `NotResumable`.
 
 ### 2.3.11 Error signalling
 
@@ -531,7 +485,7 @@ PIX uses these RFC-0009 `SessionError` codes:
 | `B`    | `Busy` (2)                  | `W` did not produce `Data_i` in time                                                                                         |
 | `B`    | `DepositNotReceived` (6)    | the allocation was not observed by the deposit deadline                                                                      |
 | `B`    | `Unknown` (0)               | any other PIX termination: a failed check, a failed `PoK_i`, a commitment deadline, shares served out of order               |
-| `A`    | `UnacceptablePixParams` (3) | `A` terminates on a request it refuses (Section 2.3.1 step 3, Section 2.3.8)                                                 |
+| `A`    | `UnacceptablePixParams` (3) | `A` terminates on a request it refuses (Section 2.3.1 step 3)                                                                |
 | both   | `NotResumable` (5)          | Section 2.3.10                                                                                                               |
 
 ### 2.3.12 Timers and limits
@@ -555,9 +509,11 @@ PIX uses these RFC-0009 `SessionError` codes:
 
 - **Scope of the proof.** PIX proves that `B` handed reply packets to the first return-path relayer, not that `A` received them. End-to-end delivery
   would require an additional acknowledgement signed by `A`.
-- **Group elements.** Every received group element MUST be checked to lie in the large order (sub)group before use (Section 2.3.1, steps 3a and 8b),
+- **Group elements.** Every received group element MUST be checked to lie in the large order (sub)group before use (Section 2.3.1, steps 3d and 8b),
   as a small-order or invalid point can make verification unsound. Constant-term commitments and Exit commitments equal to the identity element MUST
   be rejected.
+- **Commitment grinding.** Without `PoK_i` an Entry that saw `ExitCommitment_i` could pick commitments whose `SSA_i` key only it knows; a proof over
+  the sum suffices, and `B`, which commits first, needs none.
 - **Griefing by the Entry.** `A` can make `B` serve traffic it never pays for, by not allocating or by sending corrupt or too few shares. `B` bounds
   this with the limits of Section 2.3.12 and by terminating on the first failed check (Sections 2.3.5 and 2.3.6).
 - **Out-of-order serving by the Entry.** An Entry that spread a batch's shares over all its SSAs could take up to `n` quotas of service and complete
@@ -578,7 +534,7 @@ PIX uses these RFC-0009 `SessionError` codes:
   any share of a later SSA. Every failed share check, interpolation or `PoK_i` ends the Session; identity commitments are rejected; the return path
   needs at least one hop. `W` gains `DepositData` and `NotifyDeposit`. Defaults are now `m = 4096`, `t+1 = 32`, derived `surplus = 79`. The cost
   model, detection latency, commitment sizes and lifetimes moved to Appendix 4 (informative), and the full-matrix mode to Appendix 5 (informative).
-  Appendix 3 now follows the HOPR Curvy pool.
+  Appendix 3 now follows the HOPR Curvy pool. `U = 1452` is a constant of this protocol.
 
 # 5 References
 
@@ -642,8 +598,7 @@ rec(s, l) = (1 - F(s, l))^m                       // every polynomial recovers
 surplus  = min { s in 0..255 : rec(s, 0.5) >= 0.99 }, or 255 if none
 ```
 
-The quota is priced at `U = 1452` bytes per packet, the HOPR Session MTU (see RFC-0008), independently of the HOPR packet payload size. With the
-defaults, one SSA covers `4096 * (32 + 79) = 454 656` packets, `454 656 * 1452` bytes ≈ 629.6 MiB.
+With the defaults, one SSA covers `4096 * (32 + 79) = 454 656` packets, `454 656 * U` = 660 160 512 bytes ≈ 629.6 MiB (Section 2.3.7).
 
 # Appendix 2
 
@@ -659,9 +614,8 @@ The HOPR PIX is instantiated in conjunction with the Start and Session protocol,
 
 The HOPR instantiation makes these choices, in the terms of Section 2.3:
 
-- **Corrupt shares are adversarial**, which is why only constant terms are committed to and fault isolation is given up: a SURB garbled in transit
-  loses its share (wide-block PRP per hop, RFC-0004; `ack_secret` must match the SURB's challenge, RFC-0005), so a share that fails to interpolate
-  comes from the Entry.
+- **Constant terms only.** A share that fails to interpolate is the Entry's fault, since a SURB garbled in transit loses its share (RFC-0004,
+  RFC-0005); fault isolation is therefore not needed.
 - **Failure tolerance: zero.** The Exit terminates the Session on the first failed check (Sections 2.3.5 and 2.3.6).
 - **Batches.** `n <= 2`: the Entry refuses a larger batch. The Exit uses the smallest `n` with `n * Q` inside its quota range.
 - **Early recovery threshold.** The Exit requests the next batch once 85 % of the polynomials of the last SSA of the current batch are recovered (the
@@ -692,8 +646,7 @@ Curvy pool. The zero-knowledge circuits and the note hash are part of Curvy and 
 - `A` allocates once per `(P, i)`. `B` sums every note of `SSA_i` and withdraws them together; a note arriving after the withdrawal is lost.
 - The funds always leave the pool to an Ethereum address (HOPR: the node's Safe); they are not moved to another note. Several SSAs are withdrawn in
   separate transactions.
-- BabyJubJub is required because the withdrawal proof works over the SSA key, and secp256k1 is too costly inside zero-knowledge proofs. The secp256k1
-  instantiation uses Ethereum addresses as deposit addresses and has no anonymous pool in HOPR.
+- Curvy requires BabyJubJub; secp256k1 is too costly inside its proofs. The secp256k1 instantiation has no anonymous pool in HOPR.
 
 # Appendix 4 (informative)
 
@@ -704,9 +657,8 @@ Curvy pool. The zero-knowledge circuits and the note hash are part of Curvy and 
 - interpolation is `O(t^2)` field operations per polynomial, `m * (t+1) * t` in total, far cheaper than group operations;
 - a faulty share is detected after `t+1` shares of its polynomial.
 
-**Worked example of `E_min`.** The HOPR Entry emits the shares of the front SSA round-robin over a window of
-`min(512, polynomials of the front SSA
-not yet exhausted)` polynomials, in index order, and drops a polynomial after its `t+1+surplus`-th share. With
+**Worked example of `E_min`.** The HOPR Entry emits the shares of the front SSA round-robin, in index order, over a window of `W` polynomials, where
+`W` is 512 or the number of unexhausted polynomials of the front SSA if fewer. It drops a polynomial after its `t+1+surplus`-th share. With
 `N = ceil(0.85 * m)`, `W0 = min(512, m)`, `J = floor((N - 1) / W0) * W0` and `W1 = min(W0, m - J)`:
 
 ```
@@ -739,7 +691,7 @@ minutes without an acknowledged share.
 # Appendix 5 (informative)
 
 **Full-matrix (Feldman) commitment mode.** OPTIONAL; not selectable on the wire and not implemented in the reference implementation. `params` cannot
-announce it, so both parties would have to agree on it out of band.
+announce it, so both parties would have to agree on it out of band. A full-matrix Exit departs from the Section 2.3.3 rule to ignore `r != 0`.
 
 - `A` also commits to the other coefficients, `M_i_r_u = T_i_u_r * BP` for `r = 1..t+1`, and sends them as `EntryCommitment_i_r` messages with
   `r >= 1`, without `PoK_i`, after every `r = 0` message. It sends them a block of polynomials at a time, so polynomials become verifiable

@@ -289,10 +289,10 @@ share"):
 
 1. `B` picks scalar `b_i` and sends `ExitCommitmentRequest` (`SsaRequest`) with `params`, a batch of `(i, ExitCommitment_i = b_i·BP, Data_i)` entries,
    `Data_i` being opaque pool data.
-2. `A` checks the request (subgroup, not identity, `params`, admission rule), builds `m` random degree-`t` polynomials `T_i_u` and sends
-   `EntryCommitment_i` (`SsaCommit` messages, `r = 0`) with constant-term commitments `M_i_0_u = T_i_u_0·BP`, every message repeating the same
-   `PoK_i`. `B` ignores `r ≠ 0`, and discards a commitment message that fails a check (bad index, invalid or identity point, a different commitment
-   for a filled slot) without closing.
+2. `A` checks the request (batch size, `params`, admission rule, then the point: subgroup, not identity), builds `m` random degree-`t` polynomials
+   `T_i_u` and sends `EntryCommitment_i` (`SsaCommit` messages, `r = 0`) with constant-term commitments `M_i_0_u = T_i_u_0·BP`, every message
+   repeating the same `PoK_i`. `B` ignores `r ≠ 0`, and discards a commitment message that fails a check (bad index, invalid or identity point, a
+   different commitment for a filled slot) without closing; it keeps the first `PoK_i` it receives, even from a discarded message.
 3. `PoK_i` is a Schnorr proof of knowledge of `s = Σ_u T_i_u_0`: `R = r·BP`, `c = HS(P||i||EntryCommitment_i||R, "", "HASH_SSA_COMMITMENT_PROOF")`,
    `z = r + c·s` (fresh `r` per proof); `B` checks `z·BP = R + c·EntryCommitment_i` with the first proof received, and terminates on failure.
 4. Both compute `SSA_i = EntryCommitment_i + ExitCommitment_i`. `A` allocates only after sending the whole commitment; `B` SHOULD terminate if the
@@ -300,7 +300,7 @@ share"):
 5. `A` attaches one `EncryptedShare_i_u { i: u32, u: u16, E_y }` to each SURB, `t+1+surplus` per polynomial, all shares of `SSA_i` before any of a
    later SSA: `x = HS(SenderKey, P||i||u, "HASH_SSA_POLY_SHARE_SCALAR")` (never 0), `y = T_i_u(x)`, `E_y = E(iv, k, y)` with
    `(iv, k) = KDF("HASH_SSA_POLY_SHARE", ack_secret, P||i||u)`, where `ack_secret` is the first return-path relayer's acknowledgement half-key. `B`
-   MUST use share-carrying SURBs when it holds them, oldest first.
+   uses SURBs as RFC-0004 §4.3 requires: share-carrying first, oldest first.
 6. When `B` _uses_ a SURB and the first return-path relayer acknowledges, `B` learns `ack_secret` and decrypts `y`. Terminating checks: `u < m`,
    `x ≠ 0`, `y` canonical (`y = 0` valid); a repeated `x` is discarded.
 7. With `t+1` distinct shares of a polynomial, `B` interpolates `T_i_u_0` and checks `T_i_u_0·BP = M_i_0_u` (failure terminates); with all `m`
@@ -309,9 +309,10 @@ share"):
 Commitments: constant terms only (`m` per SSA); share validity is known per polynomial after interpolation. A full-matrix (Feldman) variant is
 informative only (Appendix 5): not selectable on the wire, not implemented.
 
-Quota: `B` serves `m·(t+1+surplus)` packets per `SSA_i`, i.e. `Q = m·(t+1+surplus)·U` bytes with `U = 1452` B (Session MTU). Every Exit → Entry packet
-on a share-carrying SURB counts, including the Exit's own keep-alive fill. `B` MUST refuse a Session whose dimensions it cannot reconstruct or for
-which no batch size `n` puts `n·Q` in its range.
+Quota: `B` serves `m·(t+1+surplus)` packets per `SSA_i`, i.e. `Q = m·(t+1+surplus)·U` bytes with `U = 1452` B, a PIX constant. Every Exit → Entry
+packet on a share-carrying SURB counts, including the Exit's own keep-alive fill. `B` MUST stop fill when it terminates the Session itself and may
+drain only after a close it did not initiate. `B` MUST refuse a Session whose dimensions it cannot reconstruct or for which no batch size `n` puts
+`n·Q` in its range.
 
 Batches, successors and resume (§2.3.8–2.3.12):
 
@@ -322,7 +323,8 @@ Batches, successors and resume (§2.3.8–2.3.12):
 - Repeats are idempotent: no new commitment or allocation; commitments are re-sent after 3 s. `B` re-sends unanswered requests (opening twice,
   successors every 3 s).
 - `B` asks for missing commitment runs after 3 s of quiet; `A` re-sends identical commitments and proof, at most 8 times per SSA.
-- A resume (RFC-0009 `SessionResumed`) keeps the PIX state of `P`; on `NotResumable` `A` forgets it and changes pseudonym.
+- A resume (RFC-0009 `SessionResumed`) keeps the PIX state of `P`. If `B` refuses it (`NotResumable`), answers with a fresh Session, or `A` lacks
+  its state, `A` forgets the state and changes pseudonym, closing with `NotResumable` in the last two cases.
 - Errors: `UnacceptablePixParams`, `Busy`, `DepositNotReceived`, `Unknown`, `NotResumable`.
 - Timers (SHOULD): commitment 20 s and deposit 60 s (× batch size), recovery idle 60 s, share silence 360 s, hard limit 4 h, 10 000 packets before
   funding, 2 048 without progress.
