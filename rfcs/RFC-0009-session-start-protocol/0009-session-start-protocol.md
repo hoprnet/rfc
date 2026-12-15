@@ -97,8 +97,7 @@ The protocol uses HOPR packets as the underlying transport mechanism and support
 multi-byte integer fields use network byte order (big-endian) encoding to ensure consistent interpretation across different architectures and
 implementations.
 
-- Start messages are carried as application data with tag `0x01`
-  ([RFC-0011](../RFC-0011-application-protocol/0011-application-protocol.md)).
+- Start messages are carried as application data with tag `0x01` ([RFC-0011](../RFC-0011-application-protocol/0011-application-protocol.md)).
 - The entry node MUST attach SURBs to every `StartSession`, since the exit node sends all its messages over SURBs
   ([RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md)).
 
@@ -173,23 +172,23 @@ title "StartSession Message"
 +32: "..."
 ```
 
-| Field               | Size     | Description                                | Notes                                         |
-| ------------------- | -------- | ------------------------------------------ | --------------------------------------------- |
-| **Challenge**       | 8 bytes  | Challenge for correlating responses        | See Section 4.11                              |
-| **Capabilities**    | 1 byte   | Session capabilities bitmap                | See Capability Flags table                    |
-| **Additional Data** | 16 bytes | Capability-dependent options               | See Additional Data table; all zero if unused |
-| **Target**          | Variable | CBOR-encoded session target                | See Section 4.3.2                             |
+| Field               | Size     | Description                         | Notes                                         |
+| ------------------- | -------- | ----------------------------------- | --------------------------------------------- |
+| **Challenge**       | 8 bytes  | Challenge for correlating responses | See Section 4.11                              |
+| **Capabilities**    | 1 byte   | Session capabilities bitmap         | See Capability Flags table                    |
+| **Additional Data** | 16 bytes | Capability-dependent options        | See Additional Data table; all zero if unused |
+| **Target**          | Variable | CBOR-encoded session target         | See Section 4.3.2                             |
 
 Additional Data layout (bit 127 is the most significant):
 
-| Bits    | Content                                                                                                  |
-| ------- | -------------------------------------------------------------------------------------------------------- |
-| 127..96 | PIX parameters word (Section 4.8.1) if `UsePIX` is set, otherwise zero                                   |
-| 95..64  | Desired SURB buffer size if `NoRateControl` is unset, otherwise zero; zero means not announced           |
-| 63..34  | Reserved for a future resume secret (Section 8); MUST be zero, ignored by receivers                     |
-| 33      | Resume attempt (Section 4.14)                                                                            |
-| 32      | Forward receipts requested (Section 4.13)                                                                |
-| 31..0   | Entry node's session idle timeout in whole seconds; zero means not announced                             |
+| Bits    | Content                                                                                        |
+| ------- | ---------------------------------------------------------------------------------------------- |
+| 127..96 | PIX parameters word (Section 4.8.1) if `UsePIX` is set, otherwise zero                         |
+| 95..64  | Desired SURB buffer size if `NoRateControl` is unset, otherwise zero; zero means not announced |
+| 63..34  | Reserved for a future resume secret (Section 8); MUST be zero, ignored by receivers            |
+| 33      | Resume attempt (Section 4.14)                                                                  |
+| 32      | Forward receipts requested (Section 4.13)                                                      |
+| 31..0   | Entry node's session idle timeout in whole seconds; zero means not announced                   |
 
 - Receivers MUST ignore Additional Data bits they do not know.
 - If no SURB buffer size is announced, the exit node uses a local default.
@@ -200,16 +199,16 @@ Additional Data layout (bit 127 is the most significant):
 
 Bits are numbered from the least significant bit of the capabilities byte.
 
-| Bit | Flag Name          | Description                                                                         |
-| --- | ------------------ | ----------------------------------------------------------------------------------- |
+| Bit | Flag Name          | Description                                                                                                                                                                                 |
+| --- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 0   | NoDelay            | Disable packet buffering; in unreliable mode, one application datagram per frame ([RFC-0008](../RFC-0008-session-protocol/0008-session-protocol.md) Section 4.6.1). Set together with bit 3 |
-| 1   | RetransmissionNack | NACK-based frame retransmission. Set together with bit 3                            |
-| 2   | RetransmissionAck  | ACK-based frame retransmission. Set together with bit 3                             |
-| 3   | Segmentation       | Frame segmentation and reassembly                                                   |
-| 4   | NoRateControl      | Disable SURB-based egress rate control; applies to the exit node only               |
-| 5   | UsePIX             | Use the PIX incentivization protocol for this session                               |
-| 6   | Resumable          | The entry node implements resumption (Section 4.14). Set only together with bit 5   |
-| 7   | Reserved           | MUST be zero                                                                        |
+| 1   | RetransmissionNack | NACK-based frame retransmission. Set together with bit 3                                                                                                                                    |
+| 2   | RetransmissionAck  | ACK-based frame retransmission. Set together with bit 3                                                                                                                                     |
+| 3   | Segmentation       | Frame segmentation and reassembly                                                                                                                                                           |
+| 4   | NoRateControl      | Disable SURB-based egress rate control; applies to the exit node only                                                                                                                       |
+| 5   | UsePIX             | Use the PIX incentivization protocol for this session                                                                                                                                       |
+| 6   | Resumable          | The entry node implements resumption (Section 4.14). Set only together with bit 5                                                                                                           |
+| 7   | Reserved           | MUST be zero                                                                                                                                                                                |
 
 Setting both bits 1 and 2 selects combined ACK- and NACK-based retransmission. A receiver MUST ignore capability bits it does not know. It MUST drop a
 `StartSession` whose known bits form an invalid combination (bit 0, 1 or 2 without bit 3) as malformed.
@@ -219,8 +218,7 @@ When bit 5 is set, an exit node that does not accept the PIX parameters carried 
 
 #### 4.3.2 Session Target
 
-In HOPR, the target is a CBOR [02] value of the form below. Each enumeration is a map with one entry whose key is the variant name as a text
-string.
+In HOPR, the target is a CBOR [02] value of the form below. Each enumeration is a map with one entry whose key is the variant name as a text string.
 
 ```text
 Target   = { "UdpStream": Host } / { "TcpStream": Host } / { "ExitNode": uint }  ; service ID, u32
@@ -265,15 +263,14 @@ title "SessionResumed Message"
 +32: "..."
 ```
 
-| Field                  | Size     | Description                                               | Notes                                              |
-| ---------------------- | -------- | --------------------------------------------------------- | -------------------------------------------------- |
-| **Original Challenge** | 8 bytes  | Challenge of the resume attempt                           | MUST exactly match the challenge of the attempt    |
-| **Stream Base**        | 4 bytes  | First frame ID of the resumed session, in both directions | 1 to 2^31 inclusive                                |
+| Field                  | Size     | Description                                               | Notes                                               |
+| ---------------------- | -------- | --------------------------------------------------------- | --------------------------------------------------- |
+| **Original Challenge** | 8 bytes  | Challenge of the resume attempt                           | MUST exactly match the challenge of the attempt     |
+| **Stream Base**        | 4 bytes  | First frame ID of the resumed session, in both directions | 1 to 2^31 inclusive                                 |
 | **Session ID**         | Variable | CBOR-encoded session identifier                           | MUST equal the pseudonym the attempt was sent under |
 
 - The exit node MUST choose a Stream Base above every frame ID the held session's stream has used in either direction.
-- Both directions of the resumed session number their frames from the Stream Base
-  ([RFC-0008](../RFC-0008-session-protocol/0008-session-protocol.md)).
+- Both directions of the resumed session number their frames from the Stream Base ([RFC-0008](../RFC-0008-session-protocol/0008-session-protocol.md)).
 - The entry node MUST reject a `SessionResumed` if any of the following holds:
   - its session ID differs from the entry node's pseudonym;
   - the Stream Base is 0 or greater than 2^31;
@@ -309,15 +306,15 @@ Identifier rules:
 
 #### 4.5.1 Error Codes
 
-| Code   | Name                    | Description                                                      | Recommended Action                                                                                                       |
-| ------ | ----------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `0x00` | Unknown Error           | Unspecified error condition                                      | Retry with different parameters or select alternative exit node                                                          |
-| `0x01` | No Slots Available      | Exit node has no available session slots                         | Retry after delay or select alternative exit node                                                                        |
-| `0x02` | Busy                    | Exit node is temporarily busy processing requests                | Retry after brief exponential backoff delay                                                                              |
-| `0x03` | Unacceptable PIX Params | PIX is required, or the PIX parameters are not acceptable        | Offer different PIX parameters or select alternative exit node                                                           |
-| `0x04` | Target Not Admitted     | Exit node does not serve the session target on the offered terms | Select alternative exit node                                                                                             |
-| `0x05` | Not Resumable           | Exit node cannot resume the session under this pseudonym         | Open a new session under a fresh pseudonym                                                                               |
-| `0x06` | Deposit Not Received    | A deposit owed for a PIX cycle was not received in time          | See [RFC-0012](../RFC-0012-protocol-for-incentivization-of-exits/0012-protocol-for-incentivization-of-exits.md)        |
+| Code   | Name                    | Description                                                      | Recommended Action                                                                                              |
+| ------ | ----------------------- | ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `0x00` | Unknown Error           | Unspecified error condition                                      | Retry with different parameters or select alternative exit node                                                 |
+| `0x01` | No Slots Available      | Exit node has no available session slots                         | Retry after delay or select alternative exit node                                                               |
+| `0x02` | Busy                    | Exit node is temporarily busy processing requests                | Retry after brief exponential backoff delay                                                                     |
+| `0x03` | Unacceptable PIX Params | PIX is required, or the PIX parameters are not acceptable        | Offer different PIX parameters or select alternative exit node                                                  |
+| `0x04` | Target Not Admitted     | Exit node does not serve the session target on the offered terms | Select alternative exit node                                                                                    |
+| `0x05` | Not Resumable           | Exit node cannot resume the session under this pseudonym         | Open a new session under a fresh pseudonym                                                                      |
+| `0x06` | Deposit Not Received    | A deposit owed for a PIX cycle was not received in time          | See [RFC-0012](../RFC-0012-protocol-for-incentivization-of-exits/0012-protocol-for-incentivization-of-exits.md) |
 
 - A receiver MUST interpret an unknown code as `0x00`.
 - Codes `0x03`, `0x04` and `0x05` are permanent: the entry node SHOULD NOT repeat the same request.
@@ -346,11 +343,11 @@ title "KeepAlive Message"
 
 #### 4.6.1 KeepAlive Flags
 
-| Value  | Flag Name      | Sent by    | Additional Data                                                                   |
-| ------ | -------------- | ---------- | --------------------------------------------------------------------------------- |
-| `0x01` | BalancerTarget | Entry node | SURB buffer size the entry node wants the exit node to keep                       |
-| `0x02` | BalancerState  | Exit node  | Exit node's current estimate of its SURB buffer size                              |
-| `0x04` | ManualPing     | Either     | No meaning of its own; marks a keep-alive that was not sent by a SURB balancer    |
+| Value  | Flag Name      | Sent by    | Additional Data                                                                |
+| ------ | -------------- | ---------- | ------------------------------------------------------------------------------ |
+| `0x01` | BalancerTarget | Entry node | SURB buffer size the entry node wants the exit node to keep                    |
+| `0x02` | BalancerState  | Exit node  | Exit node's current estimate of its SURB buffer size                           |
+| `0x04` | ManualPing     | Either     | No meaning of its own; marks a keep-alive that was not sent by a SURB balancer |
 
 - Flags `0x01` and `0x02` are mutually exclusive; `0x04` MAY be combined with either.
 - Receivers MUST ignore unknown flag bits.
@@ -381,14 +378,14 @@ title "SsaCommit Message"
 +32: "..."
 ```
 
-| Field                      | Size      | Description                                                                                                                       | Notes                                                                                                                                                                              |
-| -------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **SsaIndex**               | 4 bytes   | Non-zero index of the SSA being committed                                                                                         | 1-based; MUST NOT be zero                                                                                                                                                          |
-| **CoefficientIndex**       | 2 bytes   | Index of the polynomial coefficient being delivered in this message                                                               | 0-based; all messages sharing the same SsaIndex and CoefficientIndex belong to the same batch                                                                                      |
-| **NumPolynomials**         | 2 bytes   | Number of polynomial → coefficient commitment entries in this message                                                             | MUST be between 1 and 16192                                                                                                                                                        |
-| **CommitmentProof**        | `K` bytes | Proof of knowledge of the discrete logarithm of the client's SSA commitment                                                       | Present if and only if **CoefficientIndex** is `0`; there is no presence flag, and a message whose two fields disagree MUST be rejected                                            |
+| Field                      | Size      | Description                                                                                                                       | Notes                                                                                                                                                                                     |
+| -------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **SsaIndex**               | 4 bytes   | Non-zero index of the SSA being committed                                                                                         | 1-based; MUST NOT be zero                                                                                                                                                                 |
+| **CoefficientIndex**       | 2 bytes   | Index of the polynomial coefficient being delivered in this message                                                               | 0-based; all messages sharing the same SsaIndex and CoefficientIndex belong to the same batch                                                                                             |
+| **NumPolynomials**         | 2 bytes   | Number of polynomial → coefficient commitment entries in this message                                                             | MUST be between 1 and 16192                                                                                                                                                               |
+| **CommitmentProof**        | `K` bytes | Proof of knowledge of the discrete logarithm of the client's SSA commitment                                                       | Present if and only if **CoefficientIndex** is `0`; there is no presence flag, and a message whose two fields disagree MUST be rejected                                                   |
 | **CoefficientCommitments** | Variable  | Packed entries, each consisting of `PolynomialIndex` (2 bytes, big-endian) followed by `G` bytes of the commitment representation | Any order within the message; a receiver MUST reject a message that repeats a polynomial index; multiple messages MAY be needed to deliver all polynomials for the same coefficient index |
-| **Session ID**             | Variable  | CBOR-encoded session identifier                                                                                                   | MUST match an established session ID                                                                                                                                               |
+| **Session ID**             | Variable  | CBOR-encoded session identifier                                                                                                   | MUST match an established session ID                                                                                                                                                      |
 
 Every message with coefficient index `0` carries the same proof, so that no single lost message can strand an otherwise recoverable SSA; the receiver
 keeps the first valid proof it sees. Because the proof consumes payload, messages of that first pass carry fewer coefficient commitments than the
@@ -419,15 +416,15 @@ title "SsaRequest Message"
 +32: "Session ID (CBOR, variable-length)"
 ```
 
-| Field              | Size     | Description                                                                                           | Notes                                                              |
-| ------------------ | -------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| **Params**         | 4 bytes  | PIX parameters word (Section 4.8.1)                                                                   | MUST equal the word advertised in `StartSession`                   |
-| **DepositData**    | Variable | CBOR map from SSA index (unsigned integer) to deposit data (byte string), opaque to this protocol     | One entry per requested SSA; empty map on retransmission           |
-| **NumCommitments** | 2 bytes  | Number of entries in Commitments                                                                      | Zero on retransmission                                             |
+| Field              | Size     | Description                                                                                           | Notes                                                             |
+| ------------------ | -------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| **Params**         | 4 bytes  | PIX parameters word (Section 4.8.1)                                                                   | MUST equal the word advertised in `StartSession`                  |
+| **DepositData**    | Variable | CBOR map from SSA index (unsigned integer) to deposit data (byte string), opaque to this protocol     | One entry per requested SSA; empty map on retransmission          |
+| **NumCommitments** | 2 bytes  | Number of entries in Commitments                                                                      | Zero on retransmission                                            |
 | **Commitments**    | Variable | Packed entries: `SsaIndex` (4 bytes) followed by `G` bytes of the exit node's SSA commitment          | Ordered by SSA index; a receiver MUST reject a repeated SSA index |
-| **NumMissingRuns** | 2 bytes  | Number of entries in MissingRuns                                                                      | Zero on a request for new SSAs                                     |
-| **MissingRuns**    | Variable | Packed entries: `SsaIndex` (4 bytes), then first and last `PolynomialIndex` (2 bytes each), inclusive | Constant-term commitments not received                             |
-| **Session ID**     | Variable | CBOR-encoded session identifier                                                                       | MUST match an established session ID                               |
+| **NumMissingRuns** | 2 bytes  | Number of entries in MissingRuns                                                                      | Zero on a request for new SSAs                                    |
+| **MissingRuns**    | Variable | Packed entries: `SsaIndex` (4 bytes), then first and last `PolynomialIndex` (2 bytes each), inclusive | Constant-term commitments not received                            |
+| **Session ID**     | Variable | CBOR-encoded session identifier                                                                       | MUST match an established session ID                              |
 
 Exactly one of NumCommitments and NumMissingRuns MUST be non-zero. SSA indices MUST be non-zero. The runs of one SSA MUST be ascending and disjoint,
 with `first <= last < 16192`.
@@ -435,8 +432,8 @@ with `first <= last < 16192`.
 On a retransmission request, the entry node re-sends the named commitments in `SsaCommit` messages and MUST NOT make a new deposit. It MAY limit the
 number of retransmissions it answers per SSA.
 
-The exit node SHOULD re-send an unanswered `SsaRequest` unchanged; the entry node MUST treat it as a repeat and MUST NOT make a second deposit for
-it ([RFC-0012](../RFC-0012-protocol-for-incentivization-of-exits/0012-protocol-for-incentivization-of-exits.md) Section 2.3.8).
+The exit node SHOULD re-send an unanswered `SsaRequest` unchanged; the entry node MUST treat it as a repeat and MUST NOT make a second deposit for it
+([RFC-0012](../RFC-0012-protocol-for-incentivization-of-exits/0012-protocol-for-incentivization-of-exits.md) Section 2.3.8).
 
 #### 4.8.1 PIX Parameters Word
 
@@ -493,41 +490,41 @@ The exit node MUST send `SessionEstablished` before its first `SsaRequest`. The 
 
 ### 4.10 Protocol Constants
 
-| Constant                      | Value                                         | Description                                                                                                                                                 |
-| ----------------------------- | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Protocol Version**          | `0x04`                                        | Current protocol version                                                                                                                                    |
-| **Establishment Timeout**     | 5 s × (hops + 2) (RECOMMENDED)                | Session establishment timeout; hops = forward + return path hops                                                                                            |
-| **Challenge Size**            | 8 bytes                                       | Fixed size for challenge field                                                                                                                              |
-| **Session ID Size**           | 10 bytes (11 bytes CBOR-encoded)              | The entry node's pseudonym                                                                                                                                  |
-| **Additional Data Size**      | 16 bytes                                      | Fixed size for the `StartSession` Additional Data field                                                                                                     |
-| **Max Payload Length**        | 65535 bytes                                   | Maximum message payload size (limited by Length field)                                                                                                      |
-| **PIX Commitment Repr Size**  | 32 bytes (BabyJubJub), 33 (secp256k1)         | Byte size `G` of the PIX group element commitment representation                                                                                            |
-| **PIX Commitment Proof Size** | 64 bytes (BabyJubJub), 65 (secp256k1)         | Byte size `K` of the PIX commitment proof of knowledge                                                                                                      |
-| **Max SSAs per SsaRequest**   | 2 (RECOMMENDED)                               | An entry node SHOULD accept up to this many SSA commitments in one `SsaRequest`; see [RFC-0012](../RFC-0012-protocol-for-incentivization-of-exits/0012-protocol-for-incentivization-of-exits.md) |
-| **Max Forward Receipt Tags**  | 768                                           | Most tags in one `ForwardReceipts`                                                                                                                          |
-| **Stream Base Range**         | 1 to 2^31 inclusive                           | Valid `SessionResumed` Stream Base                                                                                                                          |
-| **Resume Window**             | 60 s (RECOMMENDED)                            | How long an exit node holds a session for resumption after its data plane ends                                                                              |
-| **StartSession Repeats**      | +1, +3 and +7 s, at most 3 (RECOMMENDED)      | When an entry node repeats an unanswered `StartSession`, measured from the first send                                                                       |
-| **Answered Repeats**          | 4 (RECOMMENDED)                               | Most repeats of one `StartSession` an exit node answers                                                                                                     |
+| Constant                      | Value                                    | Description                                                                                                                                                                                      |
+| ----------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Protocol Version**          | `0x04`                                   | Current protocol version                                                                                                                                                                         |
+| **Establishment Timeout**     | 5 s × (hops + 2) (RECOMMENDED)           | Session establishment timeout; hops = forward + return path hops                                                                                                                                 |
+| **Challenge Size**            | 8 bytes                                  | Fixed size for challenge field                                                                                                                                                                   |
+| **Session ID Size**           | 10 bytes (11 bytes CBOR-encoded)         | The entry node's pseudonym                                                                                                                                                                       |
+| **Additional Data Size**      | 16 bytes                                 | Fixed size for the `StartSession` Additional Data field                                                                                                                                          |
+| **Max Payload Length**        | 65535 bytes                              | Maximum message payload size (limited by Length field)                                                                                                                                           |
+| **PIX Commitment Repr Size**  | 32 bytes (BabyJubJub), 33 (secp256k1)    | Byte size `G` of the PIX group element commitment representation                                                                                                                                 |
+| **PIX Commitment Proof Size** | 64 bytes (BabyJubJub), 65 (secp256k1)    | Byte size `K` of the PIX commitment proof of knowledge                                                                                                                                           |
+| **Max SSAs per SsaRequest**   | 2 (RECOMMENDED)                          | An entry node SHOULD accept up to this many SSA commitments in one `SsaRequest`; see [RFC-0012](../RFC-0012-protocol-for-incentivization-of-exits/0012-protocol-for-incentivization-of-exits.md) |
+| **Max Forward Receipt Tags**  | 768                                      | Most tags in one `ForwardReceipts`                                                                                                                                                               |
+| **Stream Base Range**         | 1 to 2^31 inclusive                      | Valid `SessionResumed` Stream Base                                                                                                                                                               |
+| **Resume Window**             | 60 s (RECOMMENDED)                       | How long an exit node holds a session for resumption after its data plane ends                                                                                                                   |
+| **StartSession Repeats**      | +1, +3 and +7 s, at most 3 (RECOMMENDED) | When an entry node repeats an unanswered `StartSession`, measured from the first send                                                                                                            |
+| **Answered Repeats**          | 4 (RECOMMENDED)                          | Most repeats of one `StartSession` an exit node answers                                                                                                                                          |
 
 ### 4.11 Protocol Rules
 
-| Rule                            | Requirement Level | Description                                                                                                                                                                                       |
-| ------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Rule                            | Requirement Level | Description                                                                                                                                                                                                |
+| ------------------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Challenge Generation**        | MUST              | The first challenge under a pseudonym MUST be unpredictable (CSPRNG) and SHOULD leave room below 2^64 for increments; each later challenge under the same pseudonym MUST be greater than every earlier one |
-| **Pseudonym Match**             | MUST              | A receiver MUST drop a message whose session ID differs from the pseudonym of the packet that carries it (for a reply over a SURB, the pseudonym the SURB was issued under)                        |
-| **Byte Order**                  | MUST              | All multi-byte integer fields MUST use network byte order (big-endian)                                                                                                                            |
-| **CBOR Encoding**               | MUST              | Session targets and session IDs MUST use CBOR encoding [02]                                                                                                                                       |
-| **Unknown Capabilities**        | MUST              | Senders MUST set unassigned capability bits to zero; receivers MUST ignore them                                                                                                                   |
-| **Unknown Codes**               | MUST              | Unknown message types MUST be dropped; unknown `SessionError` reasons MUST be read as `0x00`; unknown `KeepAlive` flag bits and Additional Data bits MUST be ignored                             |
-| **SsaRequest Kind**             | MUST              | Exactly one of Commitments and MissingRuns is non-empty; DepositData MUST be empty on a retransmission request                                                                                    |
-| **Payload Limits**              | MUST              | Messages MUST fit within HOPR packet payload limits (see [RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md))                                                               |
-| **PIX Coefficient Index Order** | MUST              | `SsaCommit` messages with coefficient index `0` (constant terms) MUST be sent before any message with a higher coefficient index                                                                  |
-| **PIX Commitment Proof**        | MUST              | `SsaCommit` messages MUST carry the commitment proof if and only if their coefficient index is `0`; the exit node MUST verify it before deriving an SSA deposit address                           |
-| **PIX Parameter Echo**          | MUST              | `SsaRequest` `Params` MUST equal the PIX parameters the entry node advertised in `StartSession`; the entry node MUST reject the request otherwise                                                 |
-| **Keep-Alive Frequency**        | SHOULD            | `KeepAlive` messages SHOULD be sent periodically to maintain long-lived sessions                                                                                                                  |
-| **Error Handling**              | MUST              | Implementations MUST handle all defined error conditions gracefully                                                                                                                               |
-| **Timeout Configuration**       | SHOULD            | Session establishment timeouts SHOULD be configurable and scale with path length                                                                                                                  |
+| **Pseudonym Match**             | MUST              | A receiver MUST drop a message whose session ID differs from the pseudonym of the packet that carries it (for a reply over a SURB, the pseudonym the SURB was issued under)                                |
+| **Byte Order**                  | MUST              | All multi-byte integer fields MUST use network byte order (big-endian)                                                                                                                                     |
+| **CBOR Encoding**               | MUST              | Session targets and session IDs MUST use CBOR encoding [02]                                                                                                                                                |
+| **Unknown Capabilities**        | MUST              | Senders MUST set unassigned capability bits to zero; receivers MUST ignore them                                                                                                                            |
+| **Unknown Codes**               | MUST              | Unknown message types MUST be dropped; unknown `SessionError` reasons MUST be read as `0x00`; unknown `KeepAlive` flag bits and Additional Data bits MUST be ignored                                       |
+| **SsaRequest Kind**             | MUST              | Exactly one of Commitments and MissingRuns is non-empty; DepositData MUST be empty on a retransmission request                                                                                             |
+| **Payload Limits**              | MUST              | Messages MUST fit within HOPR packet payload limits (see [RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md))                                                                        |
+| **PIX Coefficient Index Order** | MUST              | `SsaCommit` messages with coefficient index `0` (constant terms) MUST be sent before any message with a higher coefficient index                                                                           |
+| **PIX Commitment Proof**        | MUST              | `SsaCommit` messages MUST carry the commitment proof if and only if their coefficient index is `0`; the exit node MUST verify it before deriving an SSA deposit address                                    |
+| **PIX Parameter Echo**          | MUST              | `SsaRequest` `Params` MUST equal the PIX parameters the entry node advertised in `StartSession`; the entry node MUST reject the request otherwise                                                          |
+| **Keep-Alive Frequency**        | SHOULD            | `KeepAlive` messages SHOULD be sent periodically to maintain long-lived sessions                                                                                                                           |
+| **Error Handling**              | MUST              | Implementations MUST handle all defined error conditions gracefully                                                                                                                                        |
+| **Timeout Configuration**       | SHOULD            | Session establishment timeouts SHOULD be configurable and scale with path length                                                                                                                           |
 
 ### 4.12 Example Message Exchanges
 
@@ -643,13 +640,13 @@ title "ForwardReceipts Message"
 +32: "Session ID (CBOR, variable-length)"
 ```
 
-| Field          | Size            | Description                                                | Notes                                                                                                                      |
-| -------------- | --------------- | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| **`Seq`**        | 4 bytes         | Number of the newest interval covered                      | Intervals are numbered from 1                                                                                              |
-| **`FirstSeq`**   | 4 bytes         | Number of the oldest interval covered                      | MUST NOT exceed `Seq`                                                                                                        |
-| **Count**      | 2 bytes         | Number of tags                                             | MUST NOT exceed 768                                                                                                        |
-| **Tags**       | 4 × Count bytes | One tag per packet received in intervals `FirstSeq` to `Seq`   | First 4 bytes of the exit node's (final hop's) `ReplayTag` ([RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md)), read as a big-endian `u32` |
-| **Session ID** | Variable        | CBOR-encoded session identifier                            | MUST match an established session ID                                                                                       |
+| Field          | Size            | Description                                                  | Notes                                                                                                                                                              |
+| -------------- | --------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **`Seq`**      | 4 bytes         | Number of the newest interval covered                        | Intervals are numbered from 1                                                                                                                                      |
+| **`FirstSeq`** | 4 bytes         | Number of the oldest interval covered                        | MUST NOT exceed `Seq`                                                                                                                                              |
+| **Count**      | 2 bytes         | Number of tags                                               | MUST NOT exceed 768                                                                                                                                                |
+| **Tags**       | 4 × Count bytes | One tag per packet received in intervals `FirstSeq` to `Seq` | First 4 bytes of the exit node's (final hop's) `ReplayTag` ([RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md)), read as a big-endian `u32` |
+| **Session ID** | Variable        | CBOR-encoded session identifier                              | MUST match an established session ID                                                                                                                               |
 
 #### 4.13.1 Rules
 
@@ -658,8 +655,8 @@ title "ForwardReceipts Message"
 - The exit node MUST send receipts over SURBs only; the entry node MUST drop a receipt that did not arrive over a SURB.
 - Tags cover the session data packets (application tag `0x02`) of this session that the exit node received over the forward path.
 - Each receipt reports the current interval as `Seq` and SHOULD repeat as many earlier intervals (from `FirstSeq`) as fit in 768 tags.
-- If the exit node could not record every tag of an interval, it MUST set that receipt's `Seq` to the previous `Seq` + 3 and `FirstSeq` to `Seq`,
-  so that uncovered interval numbers mark unreported packets; a new session's first `Seq` is therefore ≤ 3.
+- If the exit node could not record every tag of an interval, it MUST set that receipt's `Seq` to the previous `Seq` + 3 and `FirstSeq` to `Seq`, so
+  that uncovered interval numbers mark unreported packets; a new session's first `Seq` is therefore ≤ 3.
 - The exit node MAY send a receipt more than once; receipts can arrive out of order.
 - A receiver MUST drop a receipt with `FirstSeq` > `Seq` or Count > 768.
 - The exit node MAY withhold receipts while its SURB stock is low, and SHOULD NOT send them before it has received a `KeepAlive` without `ManualPing`
@@ -778,8 +775,8 @@ The protocol provides structured error reporting to enable intelligent failure h
 - This document version (v5.0.0) is not the wire version: the protocol keeps version `0x04` and grows under the additive-extension rule below.
 - New message types, error codes, capability bits, `KeepAlive` flags and Additional Data bits MAY be added without a version bump:
   - receivers drop unknown message types, read unknown error codes as `0x00`, and ignore unknown bits;
-  - a new message type, or a new meaning a receiver must act on, MUST be sent only after the peer has opted in (e.g. Additional Data bit 32 or 33,
-    or capability `Resumable`);
+  - a new message type, or a new meaning a receiver must act on, MUST be sent only after the peer has opted in (e.g. Additional Data bit 32 or 33, or
+    capability `Resumable`);
   - new error codes, `KeepAlive` flags, capability bits and Additional Data bits MUST be safe for a receiver to ignore and MAY be sent to any peer.
 - Any other change MUST use a new version number.
 - Implementations MUST reject messages with unknown or unsupported version numbers.
@@ -868,8 +865,7 @@ Informative implementation guidance is in Appendix 2.
 
 ## 10. Appendix 1
 
-Within HOPR, the session ID is the entry node's 10-byte packet pseudonym
-([RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md)):
+Within HOPR, the session ID is the entry node's 10-byte packet pseudonym ([RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md)):
 
 - The entry node uses one pseudonym for all packets of a session, for the session's whole life.
 - CBOR encoding: a byte string of length 10, 11 bytes in all (`0x4A` ‖ pseudonym).
@@ -885,11 +881,11 @@ Implementation guidance; not required for interoperability.
 
 - **Pending-request state**: The challenge allows implementations to maintain minimal state for pending session establishment requests, using the
   challenge as a key in a hash table or similar data structure.
-- **Forward receipt cadence**: hoprnet sends a receipt once 50 tags are pending and 250 ms have passed since the previous one, and at once when
-  192 tags are pending.
+- **Forward receipt cadence**: hoprnet sends a receipt once 50 tags are pending and 250 ms have passed since the previous one, and at once when 192
+  tags are pending.
 - **Testing recommendations**: Implementations should include comprehensive tests covering:
-  - **Session target format variations**: Test with various session target formats (IPv4, IPv6, DNS names, service IDs, edge cases) to ensure
-    correct CBOR encoding and decoding.
+  - **Session target format variations**: Test with various session target formats (IPv4, IPv6, DNS names, service IDs, edge cases) to ensure correct
+    CBOR encoding and decoding.
   - **Network failure simulation**: Simulate packet loss, delays, and timeouts to verify correct timeout handling and retransmission logic.
   - **Challenge uniqueness and correlation**: Verify that challenges are generated uniquely and that responses are correctly correlated with requests,
     including handling of duplicate challenges.
@@ -901,13 +897,12 @@ Implementation guidance; not required for interoperability.
 ## 12. Update Log
 
 - v5.0.0 (2026-12-15): Follows hoprnet master 85566e47e2. The session ID is the entry node's pseudonym. Added `ForwardReceipts`, `SessionResumed` and
-  resumption, error codes `0x05`–`0x06`, capability `Resumable`, `KeepAlive` flag `ManualPing`, Additional Data bits 33..0, the session target
-  schema, repeat and silent-drop rules, and the additive-extension rule (the wire version stays `0x04`). Unknown capability bits are now ignored.
-  Corrected the version history. Moved implementation guidance to Appendix 2.
+  resumption, error codes `0x05`–`0x06`, capability `Resumable`, `KeepAlive` flag `ManualPing`, Additional Data bits 33..0, the session target schema,
+  repeat and silent-drop rules, and the additive-extension rule (the wire version stays `0x04`). Unknown capability bits are now ignored. Corrected
+  the version history. Moved implementation guidance to Appendix 2.
 
 ## 13. References
 
 [01] Bradner, S. (1997). [Key words for use in RFCs to Indicate Requirement Levels](https://datatracker.ietf.org/doc/html/rfc2119). _IETF RFC 2119_.
 
 [02] Bormann, C. & Hoffman, P. (2013). [Concise Binary Object Representation (CBOR)](https://datatracker.ietf.org/doc/html/rfc7049). _IETF RFC 7049_.
-
