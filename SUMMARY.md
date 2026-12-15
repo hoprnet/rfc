@@ -102,9 +102,10 @@ return path is chosen by the SURB creator; the reply sender learns neither it no
 
 SURB use: a replier uses a pseudonym's SURBs oldest first, those carrying a PIX share before the others; it refuses `path_len` 0 and may skip SURBs
 whose first relay it cannot pay. A share in a direct SURB (`path_len` 1) is ignored. Generation (`u8`, serial comparison with window 128): one per
-packet's SURBs, advanced when the creator changes the return paths; the replier drops SURBs whose generation differs from the batch's first, clears
-the pseudonym's stored SURBs on a newer generation and discards an older batch. Recommended lifetimes: 600 s of SURB idleness at the replier, 3600 s
-per reply opener.
+packet's SURBs, advanced only when the replier is to discard the SURBs it holds (e.g. a relay on their return paths failed), not on a mere path
+change; the replier drops SURBs whose generation differs from the batch's first, clears the pseudonym's stored SURBs on a newer generation and
+discards an older batch. Recommended opener retention at the creator: a pseudonym's openers until 600 s without sent SURBs or received replies, each
+opener at most 3600 s.
 
 Packet signals (RFC-0004 §3.4.2): `0x1` SURB distress (the replier is low on SURBs), `0x3` out of SURBs (the replier used its last SURB; implies
 `0x1`). They are set only on replies; any other non-zero value rejects the packet.
