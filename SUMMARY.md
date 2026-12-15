@@ -290,8 +290,9 @@ Mechanism (per agreement `i`: a non-zero u32 assigned by the Exit, strictly incr
 1. `B` picks scalar `b_i` and sends `ExitCommitmentRequest` (`SsaRequest`) with `params`, a batch of `(i, ExitCommitment_i = b_i·BP, Data_i)`
    entries, `Data_i` being opaque pool data.
 2. `A` checks the request (subgroup, not identity, `params`, admission rule), builds `m` random degree-`t` polynomials `T_i_u` and sends
-   `EntryCommitment_i` (`SsaCommit` messages) with commitments `M_i_r_u = T_i_u_r·BP`: row `r = 0` first, every message repeating the same `PoK_i`,
-   then rows `r ≥ 1` a block of polynomials at a time (full-matrix mode only).
+   `EntryCommitment_i` (`SsaCommit` messages, `r = 0`) with constant-term commitments `M_i_0_u = T_i_u_0·BP`, every message repeating the same
+   `PoK_i`. `B` ignores `r ≠ 0`, and discards a commitment message that fails a check (bad index, invalid or identity point, a different commitment
+   for a filled slot) without closing.
 3. `PoK_i` is a Schnorr proof of knowledge of `s = Σ_u T_i_u_0`: `R = r·BP`, `c = HS(P||i||EntryCommitment_i||R, "", "HASH_SSA_COMMITMENT_PROOF")`,
    `z = r + c·s` (fresh `r` per proof); `B` checks `z·BP = R + c·EntryCommitment_i` with the first proof received, and terminates on failure.
 4. Both compute `SSA_i = EntryCommitment_i + ExitCommitment_i`. `A` allocates only after sending the whole commitment; `B` SHOULD terminate if the
@@ -301,13 +302,12 @@ Mechanism (per agreement `i`: a non-zero u32 assigned by the Exit, strictly incr
    `(iv, k) = KDF("HASH_SSA_POLY_SHARE", ack_secret, P||i||u)`, where `ack_secret` is the first return-path relayer's acknowledgement half-key. `B`
    MUST use share-carrying SURBs when it holds them, oldest first.
 6. When `B` _uses_ a SURB and the first return-path relayer acknowledges, `B` learns `ack_secret` and decrypts `y`. Terminating checks: `u < m`,
-   `x ≠ 0`, `y` canonical (`y = 0` valid); a repeated `x` is discarded; full-matrix mode adds the Feldman check.
+   `x ≠ 0`, `y` canonical (`y = 0` valid); a repeated `x` is discarded.
 7. With `t+1` distinct shares of a polynomial, `B` interpolates `T_i_u_0` and checks `T_i_u_0·BP = M_i_0_u` (failure terminates); with all `m`
    recovered, `SSA_Priv_i = b_i + Σ_u T_i_u_0`, and `B` withdraws from `W`.
 
-Commitment modes: **full-matrix** (Feldman, `m·(t+1)` commitments; each share verified on arrival) or **constant-term** (row 0 only, `m`
-commitments; validity known only after interpolation). Constant-term mode is RECOMMENDED where the Exit is the sole reconstructing party, and HOPR
-uses it.
+Commitments: constant terms only (`m` per SSA); share validity is known per polynomial after interpolation. A full-matrix (Feldman) variant is
+informative only (Appendix 5): not selectable on the wire, not implemented.
 
 Quota: `B` serves `m·(t+1+surplus)` packets per `SSA_i`, i.e. `Q = m·(t+1+surplus)·U` bytes with `U = 1452` B (Session MTU). Every Exit → Entry packet
 on a share-carrying SURB counts, including the Exit's own keep-alive fill. `B` MUST refuse a Session whose dimensions it cannot reconstruct or for which

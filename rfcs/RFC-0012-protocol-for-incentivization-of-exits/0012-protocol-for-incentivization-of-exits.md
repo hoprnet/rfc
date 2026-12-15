@@ -59,9 +59,8 @@ conventions adopted across the HOPR RFC series. Additionally, the following pack
 - **PoK** stands for _Proof of Knowledge_ - a non-interactive zero-knowledge proof that the prover knows the discrete logarithm of a published group
   element.
 
-- **Full-matrix mode** and **constant-term mode** denote the two ways an instantiation MAY commit to the polynomials (Section 2.3.3). Full-matrix
-  mode commits to every coefficient (a Feldman commitment), so each share can be verified on its own. Constant-term mode commits only to the
-  constant terms, and validity is checked once a polynomial has been interpolated.
+- `M_i_0_u` denotes the commitment to the constant term of polynomial `u` of `SSA_i` (Section 2.3.3). Commitments to the other coefficients
+  (full-matrix mode) are informative only (Appendix 5).
 
 - A **batch** is the set of SSAs requested by one `ExitCommitmentRequest` (Section 2.3.8).
 
@@ -182,16 +181,17 @@ The protocol follows to perform the first `SSA_Agreement_1` between `A` and `B`:
    allocate before the whole `EntryCommitment_i` message has been sent, so that `B` can derive `SSA_i` when the funds appear.
 7. `B` SHOULD terminate the Session if `EntryCommitment_i` is not complete by the commitment deadline (Section 2.3.12).
 8. On receiving `EntryCommitment_i`, `B` MUST, in this order:
-   - a) check that every polynomial index is below `m` (in constant-term mode the degree is not observable and is taken from `params`);
-   - b) check that every coefficient commitment decodes to a point of the large order (sub)group of `C` and is not the identity element;
+   - a) check that every polynomial index is below `m` (the degree is not observable and is taken from `params`);
+   - b) check that every commitment decodes to a point of the large order (sub)group of `C` and is not the identity element;
    - c) once all `m` constant terms are in, compute `EntryCommitment_i = M_i_0_0 + M_i_0_1 + ... + M_i_0_(m-1)` and verify
      `PoKVerify(PoK_i, EntryCommitment_i, P || i)`; if it fails or no `PoK_i` was received, `B` MUST NOT derive a deposit address for `SSA_i` and
      MUST terminate the Session;
    - d) create `SSA_i = EntryCommitment_i + ExitCommitment_i`;
-   - e) store `A`'s pseudonym `P` and the coefficient commitments `M_i`;
+   - e) store `A`'s pseudonym `P` and the commitments `M_i_0_u`;
    - f) await the allocation to `SSA_i` (`NotifyDeposit`).
 
-   On a failure of a) or b), `B` SHOULD terminate the Session; if it does not, it MUST discard the offending message, so that step 7 applies.
+   On a failure of a) or b), `B` MUST discard the message and continue: a retransmission (Section 2.3.9) can still deliver a valid one, and step 7
+   applies.
 
 `B` MAY withhold service until the allocation in step 8f is observed, or serve a bounded amount before it (Section 2.3.12). `B` SHOULD terminate
 the Session if the allocation is not observed by the deposit deadline (Section 2.3.12).
@@ -206,7 +206,7 @@ The communication between `A` (with pseudonym `P`) and `B` continues as specifie
 - Once the first relayer of the return path acknowledges the packet, `B` decrypts `EncryptedShare_i_u` into `Share_i_u` (Section 2.3.5).
 - `B` MUST validate every `Share_i_u` as in Sections 2.3.5 and 2.3.6. On a termination for a failed check, `B` stops fill to `P`; it need not
   discard the SURBs of `P`.
-- Once `B` holds `t+1` distinct shares for some `i` and `u` (verified ones, in full-matrix mode), it MAY turn them into `SSA_Priv_i_u` (Section
+- Once `B` holds `t+1` distinct shares for some `i` and `u`, it MAY turn them into `SSA_Priv_i_u` (Section
   2.3.6). Shares are distinct when their `x` values differ; a repeated `x` MUST be discarded.
 - Once `SSA_Priv_i_u` is recovered for each `u = 0..m`, `B` computes `SSA_Priv_i = b_i + SSA_Priv_i_0 + SSA_Priv_i_1 + ... + SSA_Priv_i_(m-1)`.
 - `B` MAY compute `PkPoP_SSA_i` from `SSA_Priv_i` and perform `Withdraw(SSA_i, PkPoP_SSA_i, WithdrawalAddress)` with `W`.
@@ -274,62 +274,38 @@ The Entry generates `m` polynomials, each of degree `t` with (`t+1`) random coef
 agreement), The entire j-th polynomial of i-th SSA agreement is then `T_i_j[x] = T_i_j_0 + T_i_j_1 * x + ... + T_i_j_t * x^t`. Entry node stores these
 polynomials also indexed by pseudonym `P`
 
-The Entry then computes the commitments of each coefficient in every polynomial as: `M_i_r_s = T_i_s_r * BP` (for each `r = 0..t+1, s = 0..m`) - note
-the index transposition. Naturally, these commitments form an `t+1`-by-`m` matrix (rows indexed by `r`, columns by `s`) denoted `M_i`.
-
-In other words, each `r`-th row contains every `r`-th coefficient of all `m` polynomials.
-
-**Commitment mode.** Only the first row `M_i_0` (the constant terms) is REQUIRED. The rows `r = 1..t+1` are OPTIONAL, and an instantiation MUST fix
-one of two modes:
-
-| Mode          | Rows sent | Share validity                                                     | A faulty share                                                             |
-| ------------- | --------- | ------------------------------------------------------------------ | -------------------------------------------------------------------------- |
-| Full-matrix   | all `t+1` | each share on arrival (Section 2.3.5, step 6)                      | rejected alone and replaced by a surplus share                             |
-| Constant-term | `r = 0`   | per polynomial, after interpolation, by opening `M_i_0_u` (2.3.6) | detected only after `t+1` shares of its polynomial; cannot be singled out |
-
-- Constant-term mode cuts the commitment transfer, storage and ingest by a factor of `t+1` and removes per-share group arithmetic.
-- Both modes satisfy the goals of Section 1.3: the incentive is protected by `PoK_i` (Section 2.3.3.1) and the interpolation, not by the
-  per-coefficient commitments.
-- Constant-term mode is RECOMMENDED where the Exit is the sole reconstructing party, as in this protocol: it holds every share and consumes only the
-  constant term.
-- Full-matrix mode SHOULD be preferred where a share can be corrupted without the Entry being at fault.
-- The message format is identical in both modes. An Exit in constant-term mode MUST ignore any `EntryCommitment_i_r` with `r != 0`, SHOULD do so
-  without decoding its commitments, and MUST NOT treat it as an error at any point in the exchange.
+The Entry commits to the constant term of each polynomial: `M_i_0_u = T_i_u_0 * BP` for `u = 0..m`. Validity of the shares is checked per
+polynomial after interpolation, by opening `M_i_0_u` (Section 2.3.6); a faulty share is detected only after `t+1` shares of its polynomial and
+cannot be singled out. Commitments to the other coefficients are not needed: the incentive is protected by `PoK_i` (Section 2.3.3.1) and the
+interpolation, and the Exit is the sole reconstructing party.
 
 ```
 struct EntryCommitment_i {
 	P: Pseudonym,
 	i: u32,
 	PoK_i: ProofOfKnowledge,
-	M_i: Matrix (t+1)-by-m, or 1-by-m in constant-term mode
+	M_i_0: [EncodedPoint; m]
 }
 ```
 
-The message does not fit in one HOPR packet in general, so the implementation SHOULD split it into messages that each carry a slice of a single row:
+The message does not fit in one HOPR packet in general, so `A` SHOULD split it into messages that each carry a slice of `M_i_0`:
 
 ```
 struct EntryCommitment_i_r {
 	P: Pseudonym
 	i: u32,
-	r: u16,
+	r: u16,                              // coefficient index; 0
 	PoK_i: Option<ProofOfKnowledge>,
-	M_i_r: slice of the r-th row in Matrix M_i
+	M_i_r: slice of M_i_r, each commitment with its polynomial index
 }
 ```
 
-Each message carries the polynomial index with every commitment, so the receiver does not depend on the arrival order.
-
-The messages MUST be emitted in two phases, the second of which is empty in constant-term mode:
-
-1. **Constant terms first.** Every message of row `r = 0` is sent before any other row, so the Exit can derive `SSA_i` as early as possible.
-   - `PoK_i` MUST be present on every message of this phase and absent from every message of the second phase; `r = 0` implies its presence.
-   - `A` MUST attach the same `PoK_i` to every such message, so no single lost message strands the agreement.
-   - The Exit keeps the first `PoK_i` it receives and ignores the rest.
-2. **Remaining coefficients, blocked by polynomial** (full-matrix mode only). For a block of polynomial indices, every remaining coefficient of that
-   block is sent before the next block, so polynomials become verifiable progressively. The block size SHOULD equal the number of commitments that
-   fit in one message.
-
-The implementers MAY choose to deny such `t` and `m` choices, where a single `EntryCommitment_i_r` message could carry no commitment at all.
+- `A` sends these messages with `r = 0`. `B` MUST ignore any message with `r != 0`, SHOULD do so without decoding it, and MUST NOT treat it as an
+  error.
+- Each message carries the polynomial index with every commitment; the arrival order does not matter.
+- `PoK_i` is present exactly when `r = 0`. `A` MUST attach the same `PoK_i` to every message, so no single lost message strands the agreement; `B`
+  keeps the first `PoK_i` it receives and ignores the rest.
+- Implementations MAY deny `t` and `m` for which a single message could carry no commitment.
 
 #### 2.3.3.1 Proof of knowledge of the Entry commitment
 
@@ -377,8 +353,7 @@ Share rules:
 
 - Shares are not numbered on the wire: a share is identified by its `x` value, derived from the SURB it travels with.
 - `A` emits `t+1+surplus` shares for each `u` and `i`. The `surplus` shares absorb lost shares and are part of the quota (Section 2.3.7).
-- In full-matrix mode the surplus also absorbs shares that fail verification; in constant-term mode it does not, since a corrupt share is detected
-  only after interpolation.
+- The surplus does not absorb a corrupt share, which is detected only after interpolation (Section 2.3.6).
 
 To generate `EncryptedShare_i_u` for some `i > 0`, `0 <= u < m` and pseudonym `P`, the Entry `A` first computes `Share_i_u` as follows:
 
@@ -435,20 +410,10 @@ carried no share.
 | 4     | `x` is not zero                                                                                      | terminate the Session                         |
 | 5     | `y` is the canonical encoding of an element of `F`; `y = 0` is valid                                 | terminate the Session                         |
 | 6     | no share with the same `x` was accepted for this `i` and `u`                                         | discard the share                             |
-| 7     | **Full-matrix mode only:** `RHS - LHS = 0` (0 being the neutral element of `C`'s group), see below    | discard the share; see below                  |
 
 Checks 3 to 5 apply to every share, including one that arrives after its polynomial was recovered.
 
-```
-LHS = M_i_0_u + x * M_i_1_u + x^2 * M_i_2_u + ... x^t * M_i_t_u
-RHS = y * BP
-```
-
-Check 7 needs the whole `u`-th column of `M_i`. Shares of a polynomial whose column is not yet complete MUST be retained and checked once it completes
-(see Section 2.3.3). A share that fails check 7 MUST NOT occupy a slot of its polynomial, so a later valid share can take its place. `B` MAY tolerate
-an implementation-chosen number of such failures and MUST terminate the Session beyond it.
-
-In constant-term mode check 7 is not performed; a share that passes checks 1 to 6 is retained, and Section 2.3.6 settles its validity.
+A share that passes checks 1 to 6 is retained; Section 2.3.6 settles its validity.
 
 ### 2.3.6 Recovery of `SSA_Priv_i_u` and `SSA_Priv_i` at the Exit
 
@@ -462,8 +427,6 @@ The interpolation will yield the constant term `T_i_u_0` which is equal to `SSA_
 ```
 SSA_Priv_i_u * BP == M_i_0_u
 ```
-
-In full-matrix mode it is implied by check 7 of Section 2.3.5, and MAY therefore be skipped.
 
 If the opening or the interpolation fails, `B` MUST terminate the Session. Error correction over the shares is not specified.
 
@@ -542,8 +505,8 @@ request unchanged:
 - `A` answers with `EntryCommitment_i_0` messages carrying the same commitments and the same `PoK_i` as the original. `A` MUST NOT generate new
   commitments or allocate again.
 - `A` MAY refuse to answer more than 8 retransmission requests per SSA (RECOMMENDED limit). A request that selects nothing still counts.
-- `B` MUST accept a re-delivered commitment identical to the one it holds as a no-op, and MUST reject a different commitment for a filled slot by
-  discarding the message.
+- `B` MUST accept a re-delivered commitment identical to the one it holds as a no-op. A different commitment for a filled slot MUST be discarded
+  with its message, and the Session continues.
 - Retransmission requests are not subject to the admission rule of Section 2.3.8.
 
 ### 2.3.10 Pseudonym continuity and resume
@@ -593,7 +556,7 @@ PIX uses these RFC-0009 `SessionError` codes:
 - **Scope of the proof.** PIX proves that `B` handed reply packets to the first return-path relayer, not that `A` received them. End-to-end delivery
   would require an additional acknowledgement signed by `A`.
 - **Group elements.** Every received group element MUST be checked to lie in the large order (sub)group before use (Section 2.3.1, steps 3a and 8b),
-  as a small-order or invalid point can make verification unsound. Coefficient commitments and Exit commitments equal to the identity element MUST
+  as a small-order or invalid point can make verification unsound. Constant-term commitments and Exit commitments equal to the identity element MUST
   be rejected.
 - **Griefing by the Entry.** `A` can make `B` serve traffic it never pays for, by not allocating or by sending corrupt or too few shares. `B` bounds
   this with the limits of Section 2.3.12 and by terminating on the first failed check (Sections 2.3.5 and 2.3.6).
@@ -614,7 +577,8 @@ PIX uses these RFC-0009 `SessionError` codes:
   commitment retransmission (2.3.9), pseudonym continuity and resume (2.3.10), error codes (2.3.11) and timers (2.3.12). Shares of an SSA come before
   any share of a later SSA. Every failed share check, interpolation or `PoK_i` ends the Session; identity commitments are rejected; the return path
   needs at least one hop. `W` gains `DepositData` and `NotifyDeposit`. Defaults are now `m = 4096`, `t+1 = 32`, derived `surplus = 79`. The cost
-  model, detection latency, commitment sizes and lifetimes moved to Appendix 4 (informative). Appendix 3 now follows the HOPR Curvy pool.
+  model, detection latency, commitment sizes and lifetimes moved to Appendix 4 (informative), and the full-matrix mode to Appendix 5 (informative).
+  Appendix 3 now follows the HOPR Curvy pool.
 
 # 5 References
 
@@ -649,7 +613,6 @@ The HOPR PIX is the following instantiation of PIX:
   in compressed form.
 - The deposit address of `SSA_i` is derived from the group element by the privacy pool's own address convention: for secp256k1 it is the Ethereum
   address of the corresponding public key; for BabyJubJub it is the encoded public key itself.
-- The commitment mode (Section 2.3.3) is **constant-term mode**.
 
 Encoded sizes for the BabyJubJub instantiation (secp256k1 in parentheses where it differs):
 
@@ -696,10 +659,9 @@ The HOPR PIX is instantiated in conjunction with the Start and Session protocol,
 
 The HOPR instantiation makes these choices, in the terms of Section 2.3:
 
-- **Commitment mode: constant-term.** The Entry emits only row `r = 0`; `SsaCommit` keeps its `r` field, and the Exit ignores messages with
-  `r != 0` without decoding them.
-- **Corrupt shares are adversarial**, which is why fault isolation is given up: a SURB garbled in transit loses its share (wide-block PRP per hop,
-  RFC-0004; `ack_secret` must match the SURB's challenge, RFC-0005), so a share that fails to interpolate comes from the Entry.
+- **Corrupt shares are adversarial**, which is why only constant terms are committed to and fault isolation is given up: a SURB garbled in transit
+  loses its share (wide-block PRP per hop, RFC-0004; `ack_secret` must match the SURB's challenge, RFC-0005), so a share that fails to interpolate
+  comes from the Entry.
 - **Failure tolerance: zero.** The Exit terminates the Session on the first failed check (Sections 2.3.5 and 2.3.6).
 - **Batches.** `n <= 2`: the Entry refuses a larger batch. The Exit uses the smallest `n` with `n * Q` inside its quota range.
 - **Early recovery threshold.** The Exit requests the next batch once 85 % of the polynomials of the last SSA of the current batch are recovered
@@ -735,12 +697,7 @@ Curvy pool. The zero-knowledge circuits and the note hash are part of Curvy and 
 
 # Appendix 4 (informative)
 
-**Cost of the `m` / `t+1` split.** In full-matrix mode:
-
-- commitment transfer, storage and ingest are `m * (t+1)` group elements, invariant in the split;
-- share verification is `O(t)` scalar multiplications per share, so it grows linearly in `t`.
-
-The split should keep `t` as small as the tolerance for lost and unverifiable shares allows. In constant-term mode:
+**Cost of the `m` / `t+1` split:**
 
 - commitment transfer, storage and ingest are `m` group elements;
 - validity checking is one scalar multiplication per polynomial, `m` in total;
@@ -766,7 +723,6 @@ At the defaults: `N = 3482`, `J = 3072`, `W1 = 512`, so `E_min = 3072 * 111 + 31
 | Exit quota range                                                    | `Q / 4 ..= Q`, ≈ 157.4 to 629.6 MiB        |
 | Exit batch size `n`                                                 | 1 (configurable up to 9; Entries accept 2) |
 | Constant-term commitments per SSA                                   | 4096, ≈ 131 KB                             |
-| Full-matrix commitments per SSA                                     | 131 072, ≈ 4.2 MB                          |
 | Tolerated share loss `L`                                            | ≈ 0.503                                    |
 | `E_min`                                                             | 357 274 shares (78.6 % of `E`)             |
 | `R` for the first successor (`w = 1`)                               | 176 411 packets (38.8 % of `E`)            |
@@ -778,3 +734,34 @@ then funded the SSA and forfeits it.
 
 **Commitment lifetimes (HOPR).** The Exit discards an incomplete `EntryCommitment_i` after 2 minutes, and an SSA's reconstruction state after
 30 minutes without an acknowledged share.
+
+# Appendix 5 (informative)
+
+**Full-matrix (Feldman) commitment mode.** OPTIONAL; not selectable on the wire and not implemented in the reference implementation. `params` cannot
+announce it, so both parties would have to agree on it out of band.
+
+- `A` also commits to the other coefficients, `M_i_r_u = T_i_u_r * BP` for `r = 1..t+1`, and sends them as `EntryCommitment_i_r` messages with
+  `r >= 1`, without `PoK_i`, after every `r = 0` message. It sends them a block of polynomials at a time, so polynomials become verifiable
+  progressively; the block size SHOULD equal the number of commitments that fit in one message.
+- After checks 1 to 6 of Section 2.3.5, `B` checks each share against its column:
+
+  ```
+  y * BP == M_i_0_u + x * M_i_1_u + x^2 * M_i_2_u + ... + x^t * M_i_t_u
+  ```
+
+  The check needs the whole column `u`; shares of an incomplete column MUST be retained until it completes. A failed share MUST NOT occupy a slot of
+  its polynomial, so a surplus share can take its place. `B` MAY tolerate an implementation-chosen number of failures and MUST terminate beyond it.
+- Only checked shares count toward `t+1`, and the opening of Section 2.3.6 is then implied and MAY be skipped.
+
+| Mode          | Commitments    | Share validity                                 | A faulty share                                                             |
+| ------------- | -------------- | ---------------------------------------------- | -------------------------------------------------------------------------- |
+| Full-matrix   | `m * (t+1)`    | each share on arrival                          | rejected alone and replaced by a surplus share                             |
+| Constant-term | `m`            | per polynomial, after interpolation (2.3.6)    | detected only after `t+1` shares of its polynomial; cannot be singled out |
+
+- Constant-term mode cuts the commitment transfer, storage and ingest by a factor of `t+1` and removes per-share group arithmetic.
+- Both modes satisfy the goals of Section 1.3.
+- Constant-term mode is RECOMMENDED where the Exit is the sole reconstructing party, as in this protocol; full-matrix mode is preferable where a share
+  can be corrupted without the Entry being at fault.
+- Costs in full-matrix mode: `m * (t+1)` commitments, invariant in the split; `O(t)` scalar multiplications per share. The split should keep `t` as
+  small as the tolerance for lost and failed shares allows.
+- At the HOPR defaults: 131 072 commitments per SSA, ≈ 4.2 MB.
