@@ -131,16 +131,17 @@ Ticket (132 bytes) {
 }
 ```
 
-The verifier recomputes `channel_id` from the expected issuer and `counterparty`. The sender gives each ticket a unique index `≥ ticket_index`
-within the epoch; relays reject lower indices, should reject a repeated (issuer, epoch, index), and never require increasing indices. Values come from
-two on-chain oracles (ticket price, minimum winning probability): a ticket to the relay at path position `p` should be worth
+The verifier recomputes `channel_id` from the expected issuer and `counterparty`. The sender gives each ticket a unique index `≥ ticket_index` within
+the epoch; relays reject lower indices, should reject a repeated (issuer, epoch, index), and never require increasing indices. Values come from two
+on-chain oracles (ticket price, minimum winning probability): a ticket to the relay at path position `p` should be worth
 `(ticket_price / win_prob) × p`, and that relay requires at least `ticket_price × p`. The final hop gets a zero-value ticket (random challenge
-allowed) that it may ignore. **The destination of a packet earns nothing at the packet layer** (RFC-0004 defers final-hop incentivisation to
-RFC-0007) — this is the gap PIX (§7) fills.
+allowed) that it may ignore. **The destination of a packet earns nothing at the packet layer** (RFC-0004 defers final-hop incentivisation to RFC-0007)
+— this is the gap PIX (§7) fills.
 
 Acknowledgements are 96 bytes: half-key ‖ Ed25519 signature with the packet key, batched into RFC-0004 ack packets. No ack for packets that fail
 Sphinx decoding, ticket parsing or PoR pre-verification, nor for replays; a random ack when ticket validation or processing fails (duplicate index
-included); forwarded packets are acknowledged once handed to the next hop. Recommended timers: acks within 200 ms, unacknowledged tickets kept 30 s.
+included); forwarded packets are acknowledged once handed to the next hop. Recommended timers: acknowledgements within 200 ms, unacknowledged tickets
+kept 30 s.
 
 After acknowledgement the relayer derives VRF values bound to its chain key and the ticket hash (one proof over the bases `B = HC(addr || H_ticket)`
 and `G`); the ticket _wins_ iff the first 7 bytes of `keccak256(H_ticket || V || response || signature)` ≤ `encoded_win_prob`. The channel ledger
@@ -149,8 +150,8 @@ redeem in ascending index order. Ticket aggregation no longer exists.
 
 PoR chain: for hop `i`, `challenge_i = (HS(SS_i, "HASH_KEY_OWN_KEY") + HS(SS_{i+1}, "HASH_KEY_ACK_KEY")) * G`. A relayer can only complete the
 challenge (and make its ticket redeemable) after the _next_ hop acknowledges — i.e. payment requires proof the packet was handed onward. SURBs carry
-the 54-byte `PoRValues` (path length ‖ first hint ‖ first challenge) so reply packets are incentivised the same way, starting from the replying
-node's channel to the first return relay.
+the 54-byte `PoRValues` (path length ‖ first hint ‖ first challenge) so reply packets are incentivised the same way, starting from the replying node's
+channel to the first return relay.
 
 ## 4. Mixing (RFC-0006)
 

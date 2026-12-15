@@ -52,11 +52,10 @@ In addition, this document defines the following proof-of-relay-specific terms:
   `CLOSED` state. This period allows relay nodes to claim pending rewards before channel closure.
 - **Chain key**: a node's key pair on the curve `E`, used for channels and tickets.
 - **Address**: the last 20 bytes of `H(X || Y)`, where `X || Y` are the big-endian coordinates of a chain public key.
-- **Packet key**: a node's key pair from [RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md), used for packet routing and
-  to sign acknowledgements.
+- **Packet key**: a node's key pair from [RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md), used for packet routing and to
+  sign acknowledgements.
 - **Channel ledger**: the on-chain contract (`HoprChannels`) that holds the channels and redeems tickets.
-- **Ticket price**: the network-wide price of relaying one packet, in wei, read from `currentTicketPrice()` of the `HoprTicketPriceOracle`
-  contract.
+- **Ticket price**: the network-wide price of relaying one packet, in wei, read from `currentTicketPrice()` of the `HoprTicketPriceOracle` contract.
 - **Minimum winning probability**: the network-wide lowest accepted ticket winning probability, read as an encoded `u56` from `currentWinProb()` of
   the `HoprWinningProbabilityOracle` contract.
 
@@ -241,8 +240,7 @@ ProofOfRelayString_i {       // 53 bytes, for 1 <= i <= n-1
 ```
 
 - `RawECPoint` is the compressed encoding of a point on `E` (Appendix 1).
-- `S` places `ProofOfRelayString_i` in the routing header for `N_i` (see
-  [RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md)).
+- `S` places `ProofOfRelayString_i` in the routing header for `N_i` (see [RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md)).
 - `path_len` sets the value of the first ticket (Section 5.3).
 
 #### 5.2.1. Creation of Proof of Relay strings and values
@@ -272,8 +270,7 @@ The channel from the creator to `N_j` MUST exist and be `OPEN`.
 2. `amount` SHOULD be `(ticket_price / win_prob) * (n - j)`, where `win_prob` is the ticket's winning probability; it MUST NOT exceed the channel's
    `balance`.
 3. `index` MUST be at least the channel's `ticket_index` and MUST be unique within the channel and `channel_epoch`.
-4. `encoded_win_prob` MUST be at least the minimum winning probability. A relay SHOULD use at least the winning probability of the ticket it
-   received.
+4. `encoded_win_prob` MUST be at least the minimum winning probability. A relay SHOULD use at least the winning probability of the ticket it received.
 5. `channel_epoch` MUST be the channel's `channel_epoch`.
 6. `challenge` MUST be `challenge_j`: from `ProofOfRelayValues` for `S`, from `ProofOfRelayString_{j-1}` for a relay.
 
@@ -316,16 +313,16 @@ path position of `N_i` (from the packet header, see [RFC-0004](../RFC-0004-hopr-
 6. `channel_epoch` MUST equal the `channel_epoch` of `corr_channel`.
 7. `index` MUST be at least the `ticket_index` of `corr_channel`.
 8. `amount` MUST NOT exceed the `balance` of `corr_channel` minus the total `amount` of the relay's unredeemed winning tickets in `corr_channel`.
-9. The relay SHOULD reject a ticket whose (issuer, `channel_epoch`, `index`) it has already accepted. It MUST NOT require indices to increase
-   (mixing reorders packets).
+9. The relay SHOULD reject a ticket whose (issuer, `channel_epoch`, `index`) it has already accepted. It MUST NOT require indices to increase (mixing
+   reorders packets).
 10. If `corr_channel` is `PENDING_TO_CLOSE`, the relay SHOULD reject the ticket when `closure_time` has passed or is too close to redeem the ticket in
     time.
 
 Then the relay:
 
 - stores the ticket as _unacknowledged_, together with `own_i`, `N_{i+1}` and `hint_{i+1}`
-- creates the ticket for `N_{i+1}` (Section 5.3): a multi-hop ticket if `p > 1`, otherwise a zero-value ticket. For `p > 1`, the channel
-  `N_i` -> `N_{i+1}` MUST exist, MUST be `OPEN` and MUST cover the new ticket's `amount`.
+- creates the ticket for `N_{i+1}` (Section 5.3): a multi-hop ticket if `p > 1`, otherwise a zero-value ticket. For `p > 1`, the channel `N_i` ->
+  `N_{i+1}` MUST exist, MUST be `OPEN` and MUST cover the new ticket's `amount`.
 
 ### 5.5. Ticket acknowledgement
 
@@ -339,8 +336,7 @@ Acknowledgement {             // 96 bytes
 ```
 
 - `signature` MUST be an Ed25519 [03] signature over the 32 `half_key` bytes, made with the acknowledging node's packet key.
-- Acknowledgements travel in acknowledgement packets, defined in
-  [RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md).
+- Acknowledgements travel in acknowledgement packets, defined in [RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md).
 - A random acknowledgement has a uniformly random non-zero scalar of `E` as `half_key` and is signed as above.
 
 `N_i` MUST acknowledge a packet to the node it received the packet from as follows; "none" means it MUST NOT acknowledge it:
@@ -420,14 +416,13 @@ The channel ledger redeems winning tickets. Let `addr` be the redeemer's address
 
 The redeemer submits:
 
-| Value       | Content                                                           |
-| ----------- | ----------------------------------------------------------------- |
+| Value       | Content                                                              |
+| ----------- | -------------------------------------------------------------------- |
 | Ticket data | `channel_id`, `amount`, `index`, `channel_epoch`, `encoded_win_prob` |
-| Signature   | the ticket's `signature` (`r`, `s` with the recovery bit)         |
-| Response    | `response` (32 bytes)                                             |
-| VRF         | `V`, `s`, `h`, `A`                                                |
-| Witnesses   | `MUL(s, B)`, `MUL(h, V)`, `MUL(s, G)`, `MUL(h, A)`                |
-
+| Signature   | the ticket's `signature` (`r`, `s` with the recovery bit)            |
+| Response    | `response` (32 bytes)                                                |
+| VRF         | `V`, `s`, `h`, `A`                                                   |
+| Witnesses   | `MUL(s, B)`, `MUL(h, V)`, `MUL(s, G)`, `MUL(h, A)`                   |
 
 The ledger MUST reject the redemption unless all of the following hold:
 
@@ -437,8 +432,8 @@ The ledger MUST reject the redemption unless all of the following hold:
 4. `index` is at least the channel's `ticket_index`.
 5. The channel's `balance` is at least `amount`.
 6. The ticket is winning (Section 6.1).
-7. The VRF verifies: each witness equals the product it names; `h` and `s` are less than the group order; `V` and `A` are on `E`; the address of
-   `A` is `addr`; and with `B = HC(addr || H_ticket, dst)`, `R_B = MUL(s, B) - MUL(h, V)` and `R_G = MUL(s, G) - MUL(h, A)`, `h` equals
+7. The VRF verifies: each witness equals the product it names; `h` and `s` are less than the group order; `V` and `A` are on `E`; the address of `A`
+   is `addr`; and with `B = HC(addr || H_ticket, dst)`, `R_B = MUL(s, B) - MUL(h, V)` and `R_G = MUL(s, G) - MUL(h, A)`, `h` equals
    `HS_V(addr || A || V || R_G || R_B || H_ticket, dst)`.
 8. With `H_ticket` computed using the `ECPoint` encoding of `MUL(response, G)` as `challenge`, the signer `Q` recovered from `signature` satisfies
    `H(Q || addr) = channel_id`.
@@ -458,10 +453,10 @@ The current implementation of the Proof of Relay protocol (which is in correspon
 - Elliptic curve `E` is secp256k1, with generator `G`.
 - `HS` (PoR) is `hash_to_field` [02] producing one scalar of `E` with `L = 48`, using `expand_message_xmd` with SHA3-256 and the DST
   `"secp256k1_XMD:SHA3-256_SSWU_RO_" || tag`.
-- `HS_V` (VRF) is `hash_to_field` [02] producing one scalar of `E` with `L = 48`, using `expand_message_xmd` with Keccak-256 and the DST `dst`
-  (32 bytes).
-- `HC` (VRF) is `hash_to_curve` [02] for secp256k1 (random-oracle variant, simplified SWU map), using `expand_message_xmd` with Keccak-256 and the
-  DST `dst`.
+- `HS_V` (VRF) is `hash_to_field` [02] producing one scalar of `E` with `L = 48`, using `expand_message_xmd` with Keccak-256 and the DST `dst` (32
+  bytes).
+- `HC` (VRF) is `hash_to_curve` [02] for secp256k1 (random-oracle variant, simplified SWU map), using `expand_message_xmd` with Keccak-256 and the DST
+  `dst`.
 - `ECPoint` is the last 20 bytes of `Keccak256(X || Y)`, where `X || Y` is the point in uncompressed form without the prefix byte (the point's
   address).
 - `RawECPoint` is the 33-byte compressed SEC1 encoding of a point.
@@ -517,10 +512,10 @@ domainSeparator = keccak256(
 
 ## 10. Update Log
 
-- v2.0.0 (2026-12-15): The document now follows hoprnet master 85566e47e2. Ticket wire format without channel ID and index offset; ticket hash,
-  luck (`<=`, with the signature) and VRF (bases `B` and `G`); chain keys and addresses; 96-byte Ed25519 acknowledgement and which failures are
-  acknowledged; ticket index, value and validation rules; PoR byte layouts; channel life-cycle and redemption checks per the channel ledger;
-  timers as recommendations. Ticket aggregation removed; implementation ticket states moved to an informative appendix.
+- v2.0.0 (2026-12-15): The document now follows hoprnet master 85566e47e2. Ticket wire format without channel ID and index offset; ticket hash, luck
+  (`<=`, with the signature) and VRF (bases `B` and `G`); chain keys and addresses; 96-byte Ed25519 acknowledgement and which failures are
+  acknowledged; ticket index, value and validation rules; PoR byte layouts; channel life-cycle and redemption checks per the channel ledger; timers as
+  recommendations. Ticket aggregation removed; implementation ticket states moved to an informative appendix.
 
 ## 11. References
 
@@ -528,8 +523,8 @@ domainSeparator = keccak256(
 
 [02] Faz-Hernandez, A., et al. (2023). [Hashing to Elliptic Curves](https://www.rfc-editor.org/rfc/rfc9380.html). _IETF RFC 9380_.
 
-[03] Josefsson, S., & Liusvaara, I. (2017). [Edwards-Curve Digital Signature Algorithm (EdDSA)](https://www.rfc-editor.org/rfc/rfc8032.html). _IETF RFC
-8032_.
+[03] Josefsson, S., & Liusvaara, I. (2017). [Edwards-Curve Digital Signature Algorithm (EdDSA)](https://www.rfc-editor.org/rfc/rfc8032.html). _IETF
+RFC 8032_.
 
 [04] Bloemen, R., Logvinov, L., & Evans, J. (2017). [EIP-712: Typed structured data hashing and signing](https://eips.ethereum.org/EIPS/eip-712).
 _Ethereum Improvement Proposals_.
