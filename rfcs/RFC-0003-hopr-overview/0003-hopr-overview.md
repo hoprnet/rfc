@@ -74,11 +74,12 @@ The HOPR network comprises different node roles based on their function in messa
 
 - **Entry nodes**: nodes that initiate communication sessions and inject messages into the network
 - **Relay nodes**: intermediate nodes that forward messages along routing paths and receive payment for their relay services
-- **Exit nodes**: final relay nodes in a path that deliver messages to their intended destinations
+- **Exit nodes**: nodes that accept an Entry node's Session and are the destination of its forward packets; they act on the Entry's behalf and reply
+  over its SURBs
 - **Payment infrastructure**: on-chain payment channels that enable efficient microtransactions between nodes without requiring a blockchain
   transaction for each payment
 
-Every HOPR node can simultaneously act as an entry node, relay node, and exit node depending on the context of different message flows. The
+Every HOPR node can simultaneously act as an Entry node, relay node, and Exit node depending on the context of different message flows. The
 distinction between these roles is functional rather than structural, being dependent on a node's position within a specific routing path.
 
 ### 4.2 Path Construction
@@ -88,8 +89,8 @@ Messages in the HOPR network are routed through multi-hop paths to provide priva
 1. **Path discovery**: nodes discover available relay nodes through automated probing mechanisms detailed in
    [RFC-0010](../RFC-0010-automatic-path-discovery/0010-automatic-path-discovery.md). This process identifies which nodes are reachable, reliable, and
    have open payment channels.
-2. **Path selection**: senders pick a path by weighted random selection that favours reliable, low-latency, well-funded paths, as specified in
-   [RFC-0014](../RFC-0014-path-finding/0014-path-finding.md).
+2. **Path selection**: senders pick a path, for the hop count they request, by weighted random selection that favours reliable, low-latency,
+   well-funded paths, as specified in [RFC-0014](../RFC-0014-path-finding/0014-path-finding.md).
 3. **Onion routing**: messages are encrypted in multiple layers using the Sphinx packet format [02, 04], with each relay node able to decrypt only one
    layer to reveal the next hop whilst keeping the sender, final destination, and full path hidden.
 
@@ -107,8 +108,8 @@ The HOPR network employs economic incentives to ensure sustainable operation and
   [RFC-0007](../RFC-0007-economic-reward-system/0007-economic-reward-system.md), creating incentives for network participation beyond per-message
   payments.
 - **Exit incentives**: an Entry node pays the Exit node for the return traffic the Exit delivers to it, via PIX
-  ([RFC-0012](../RFC-0012-protocol-for-incentivization-of-exits/0012-protocol-for-incentivization-of-exits.md), Draft), which the Session Start
-  protocol carries.
+  ([RFC-0012](../RFC-0012-protocol-for-incentivization-of-exits/0012-protocol-for-incentivization-of-exits.md), Draft), whose negotiation and
+  commitment messages the Session Start protocol carries.
 
 ### 4.4 Privacy Properties
 
@@ -188,7 +189,7 @@ receiving payment:
 
 The HOPR mixer ([RFC-0006](../RFC-0006-hopr-mixer/0006-hopr-mixer.md)) provides traffic analysis resistance through temporal mixing:
 
-- **Per-packet delay**: each packet gets an independent random delay before forwarding, breaking timing correlations between incoming and outgoing
+- **Per-packet delay**: each packet gets an independent random delay before sending, breaking timing correlations between incoming and outgoing
   packets [01, 06].
 - **Local parameters**: each node chooses its delay parameters, trading privacy protection against latency.
 
@@ -198,7 +199,7 @@ Session protocols provide higher-level communication primitives on top of the ba
 
 - **Session establishment**: [RFC-0009](../RFC-0009-session-start-protocol/0009-session-start-protocol.md) defines how nodes establish communication
   sessions with capability negotiation, session identifier exchange, and keep-alive mechanisms. When an Entry pays the Exit, the Start protocol also
-  negotiates PIX ([RFC-0012](../RFC-0012-protocol-for-incentivization-of-exits/0012-protocol-for-incentivization-of-exits.md)).
+  negotiates PIX ([RFC-0012](../RFC-0012-protocol-for-incentivization-of-exits/0012-protocol-for-incentivization-of-exits.md), Draft).
 - **Data transfer**: [RFC-0008](../RFC-0008-session-protocol/0008-session-protocol.md) provides both reliable and unreliable data transmission modes.
   Reliable mode includes acknowledgements, retransmissions, and in-order delivery, whilst unreliable mode offers lower latency for applications that
   can tolerate packet loss.
@@ -220,11 +221,6 @@ multiple mechanisms:
 - **Quality-of-service incentives**: the reward system considers node reliability and availability, incentivising operators to maintain high-quality
   service.
 
-#### 5.2.6 Exit Incentives
-
-PIX ([RFC-0012](../RFC-0012-protocol-for-incentivization-of-exits/0012-protocol-for-incentivization-of-exits.md), Draft) lets an Entry node pay the
-Exit node for the return traffic the Exit delivers to it; the Session Start protocol carries its messages (§5.2.4).
-
 ### 5.3 Protocol Flow
 
 A typical message transmission through the HOPR network follows this flow:
@@ -240,7 +236,7 @@ A typical message transmission through the HOPR network follows this flow:
    - Applying random delays through the mixer component
    - Solving cryptographic challenges to generate proofs of relay
    - Claiming payment tickets upon successful delivery to the next hop
-5. **Delivery**: the exit node delivers the packet to the intended recipient, who can decrypt the final layer to access the message content.
+5. **Delivery**: the destination (for a Session, the Exit node) decrypts the final layer.
 
 ### 5.4 Integration Points
 
@@ -257,7 +253,7 @@ The HOPR protocol provides multiple integration points to support various applic
 
 ## 6. Update Log
 
-- v1.1.0 (2026-12-15): Path selection now refers to RFC-0014. Added Exit incentives via PIX (RFC-0012) to §4.3, §5.2.4 and new §5.2.6. §5.2.2 no
+- v1.1.0 (2026-12-15): Path selection now refers to RFC-0014. Added Exit incentives via PIX (RFC-0012) to §4.3 and §5.2.4. §5.2.2 no
   longer claims slashing; an undelivered packet's ticket cannot be redeemed. §5.2.3 is generic: independent random per-packet delays. Follows hoprnet
   master 85566e47e2.
 
