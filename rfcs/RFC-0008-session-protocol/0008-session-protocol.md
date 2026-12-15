@@ -106,12 +106,12 @@ title "Common Structure"
 +32: "..."
 ```
 
-| Field       | Size     | Description               | Value                                                                       |
-| ----------- | -------- | ------------------------- | --------------------------------------------------------------------------- |
-| **Version** | 1 byte   | Protocol version          | MUST be `0x01` for version 1                                                |
-| **Type**    | 1 byte   | Message type discriminant | See Message Types table below                                               |
+| Field       | Size     | Description               | Value                                                                                            |
+| ----------- | -------- | ------------------------- | ------------------------------------------------------------------------------------------------ |
+| **Version** | 1 byte   | Protocol version          | MUST be `0x01` for version 1                                                                     |
+| **Type**    | 1 byte   | Message type discriminant | See Message Types table below                                                                    |
 | **Length**  | 2 bytes  | Payload length in bytes   | Maximum is `C - 4`; exactly `C - 4` for Request and Acknowledgement; receive tolerance in §4.2.4 |
-| **Payload** | Variable | Message-specific data     | Format depends on message type                                              |
+| **Payload** | Variable | Message-specific data     | Format depends on message type                                                                   |
 
 #### 4.2.1 Message Types
 
@@ -138,16 +138,16 @@ to:
   receiver assigns them to a Session by the packet's pseudonym, the Session ID of
   [RFC-0009](../RFC-0009-session-start-protocol/0009-session-start-protocol.md).
 - The application data of a Session's packets, concatenated, MUST consist of messages only, with no bytes between or after them.
-- Senders SHOULD NOT split a message across two packets, since a lost part misframes the rest of the stream.
+- Senders SHOULD NOT split a message across two packets, since a lost part breaks the framing of the rest of the stream.
 - The receiver concatenates the application data of a Session's packets, in arrival order, into one byte stream and reads messages from it by their
   Length.
 
-| Condition                                                    | Receiver action                                                                  |
-| ------------------------------------------------------------ | -------------------------------------------------------------------------------- |
-| Version is not `0x01`                                        | MUST stop reading the incoming stream; the next message boundary is unknown      |
-| Length above `C - 4` (plus the tolerance of §4.2.4)          | MUST stop reading the incoming stream; the next message boundary is unknown      |
-| Unknown Type                                                 | MUST skip the message (Length bytes) and continue                                |
-| Payload that does not parse (§4.3.2, §4.4.3, §4.5.2)         | MUST skip the message (Length bytes) and continue                                |
+| Condition                                            | Receiver action                                                             |
+| ---------------------------------------------------- | --------------------------------------------------------------------------- |
+| Version is not `0x01`                                | MUST stop reading the incoming stream; the next message boundary is unknown |
+| Length above `C - 4` (plus the tolerance of §4.2.4)  | MUST stop reading the incoming stream; the next message boundary is unknown |
+| Unknown Type                                         | MUST skip the message (Length bytes) and continue                           |
+| Payload that does not parse (§4.3.2, §4.4.3, §4.5.2) | MUST skip the message (Length bytes) and continue                           |
 
 #### 4.2.4 Payload Size Tolerance (Transitional)
 
@@ -180,11 +180,11 @@ title "Segment"
 
 #### 4.3.2 Sequence Flags Bitmap
 
-| Bit | Flag Name            | Description                   | Values                                                    |
-| --- | -------------------- | ----------------------------- | --------------------------------------------------------- |
-| 7   | **Termination Flag** | Indicates terminating segment | `0` = Normal, `1` = Terminating                           |
-| 6   | **Reserved**         | Reserved for future use       | MUST be sent as `0`; receivers MUST ignore it             |
-| 5-0 | **Segment Count**    | Total segments in frame       | `1`-`63`; `0` is invalid                                  |
+| Bit | Flag Name            | Description                   | Values                                        |
+| --- | -------------------- | ----------------------------- | --------------------------------------------- |
+| 7   | **Termination Flag** | Indicates terminating segment | `0` = Normal, `1` = Terminating               |
+| 6   | **Reserved**         | Reserved for future use       | MUST be sent as `0`; receivers MUST ignore it |
+| 5-0 | **Segment Count**    | Total segments in frame       | `1`-`63`; `0` is invalid                      |
 
 A receiver MUST discard a segment:
 
@@ -196,33 +196,32 @@ A frame is terminating if any of its segments has the Termination Flag set.
 
 #### 4.3.3 Segmentation Rules
 
-| Rule                       | Requirement | Description                                                                        |
-| -------------------------- | ----------- | ---------------------------------------------------------------------------------- |
-| **Segmentation Threshold** | MUST        | Frames MUST be segmented when larger than `(C - 10)` bytes                         |
-| **Maximum Segments**       | MUST        | Maximum 63 segments per frame (6-bit Segment Count); 8 in reliable modes (§4.6.2)  |
-| **Segment Sizing**         | SHOULD      | Each segment except the last SHOULD be of equal size                               |
-| **Empty Segments**         | MUST        | Empty segments MUST be valid (used for terminating segments)                       |
-| **Frame ID Ordering**      | MUST        | Each new frame of a stream MUST have the previous frame ID plus 1 (§4.3.5)         |
+| Rule                       | Requirement | Description                                                                       |
+| -------------------------- | ----------- | --------------------------------------------------------------------------------- |
+| **Segmentation Threshold** | MUST        | Frames MUST be segmented when larger than `(C - 10)` bytes                        |
+| **Maximum Segments**       | MUST        | Maximum 63 segments per frame (6-bit Segment Count); 8 in reliable modes (§4.6.2) |
+| **Segment Sizing**         | SHOULD      | Each segment except the last SHOULD be of equal size                              |
+| **Empty Segments**         | MUST        | Empty segments MUST be valid (used for terminating segments)                      |
+| **Frame ID Ordering**      | MUST        | Each new frame of a stream MUST have the previous frame ID plus 1 (§4.3.5)        |
 
 #### 4.3.4 Protocol Constants
 
-| Constant                       | Value         | Description                                                 |
-| ------------------------------ | ------------- | ----------------------------------------------------------- |
-| **Protocol Version**           | `0x01`        | Current protocol version                                    |
-| **Segment Overhead**           | 10 bytes      | Header overhead per segment (4 common + 6 segment)          |
-| **Maximum Frame ID**           | 4,294,967,295 | Maximum 32-bit frame identifier                             |
-| **Maximum Segments**           | 63            | Maximum segments per frame; 8 in reliable modes             |
-| **Maximum Payload Length**     | `C - 4` bytes | Maximum message payload size                                |
-| **Control Payload Length**     | `C - 4` bytes | Exact Request and Acknowledgement payload size              |
-| **Payload Size Tolerance**     | 16 bytes      | Transitional receive tolerance (§4.2.4)                     |
-| **Maximum Stream Base**        | 2^31          | Highest first frame ID of a resumed Session's streams       |
+| Constant                   | Value         | Description                                           |
+| -------------------------- | ------------- | ----------------------------------------------------- |
+| **Protocol Version**       | `0x01`        | Current protocol version                              |
+| **Segment Overhead**       | 10 bytes      | Header overhead per segment (4 common + 6 segment)    |
+| **Maximum Frame ID**       | 4,294,967,295 | Maximum 32-bit frame identifier                       |
+| **Maximum Segments**       | 63            | Maximum segments per frame; 8 in reliable modes       |
+| **Maximum Payload Length** | `C - 4` bytes | Maximum message payload size                          |
+| **Control Payload Length** | `C - 4` bytes | Exact Request and Acknowledgement payload size        |
+| **Payload Size Tolerance** | 16 bytes      | Transitional receive tolerance (§4.2.4)               |
+| **Maximum Stream Base**    | 2^31          | Highest first frame ID of a resumed Session's streams |
 
 #### 4.3.5 Frame IDs
 
 - The first frame ID of a stream is 1.
-- For a Session resumed through the `SessionResumed` message of
-  [RFC-0009](../RFC-0009-session-start-protocol/0009-session-start-protocol.md) (unreliable Sessions only), both streams start at the agreed
-  `stream_base` (1 to 2^31).
+- For a Session resumed through the `SessionResumed` message of [RFC-0009](../RFC-0009-session-start-protocol/0009-session-start-protocol.md)
+  (unreliable Sessions only), both streams start at the agreed `stream_base` (1 to 2^31).
 - Senders MUST give each new frame the previous frame ID plus 1; retransmitted segments keep their frame ID.
 - Receivers MUST drop segments whose frame ID is below the first frame ID of the stream.
 - Frame ID 0 is invalid. A stream ends after frame ID 4,294,967,295; senders MUST NOT wrap around to 0.
@@ -246,10 +245,10 @@ title "Retransmission Request Message"
 
 The message contains a sequence of 5-byte entries:
 
-| Field              | Size    | Description                | Format                         |
-| ------------------ | ------- | -------------------------- | ------------------------------ |
+| Field              | Size    | Description                | Format                            |
+| ------------------ | ------- | -------------------------- | --------------------------------- |
 | **Frame ID**       | 4 bytes | Frame identifier           | 1 to 4,294,967,295; `0` = padding |
-| **Missing Bitmap** | 1 byte  | Bitmap of missing segments | See Missing Bitmap table below |
+| **Missing Bitmap** | 1 byte  | Bitmap of missing segments | See Missing Bitmap table below    |
 
 #### 4.4.2 Missing Bitmap Format
 
@@ -305,16 +304,16 @@ title "Frame Acknowledgement Message"
 
 ### 4.6 Transmission Modes
 
-The mode follows the Session's capability bits ([RFC-0009](../RFC-0009-session-start-protocol/0009-session-start-protocol.md)); both endpoints use
-the same mode.
+The mode follows the Session's capability bits ([RFC-0009](../RFC-0009-session-start-protocol/0009-session-start-protocol.md)); both endpoints use the
+same mode.
 
-| Capability bits                       | Mode                   |
-| ------------------------------------- | ---------------------- |
+| Capability bits                       | Mode                                                                   |
+| ------------------------------------- | ---------------------------------------------------------------------- |
 | Segmentation not set                  | This protocol is not used; application bytes go into packets unchanged |
-| Segmentation, no Retransmission bit   | Unreliable             |
-| RetransmissionAck only                | Reliable, ACK          |
-| RetransmissionNack only               | Reliable, NACK         |
-| RetransmissionAck, RetransmissionNack | Reliable, ACK + NACK   |
+| Segmentation, no Retransmission bit   | Unreliable                                                             |
+| RetransmissionAck only                | Reliable, ACK                                                          |
+| RetransmissionNack only               | Reliable, NACK                                                         |
+| RetransmissionAck, RetransmissionNack | Reliable, ACK + NACK                                                   |
 
 #### 4.6.1 Unreliable Mode
 
@@ -324,28 +323,28 @@ the same mode.
 
 #### 4.6.2 Reliable Modes
 
-| Rule                    | Modes          | Requirement                                                                                                      |
-| ----------------------- | -------------- | ---------------------------------------------------------------------------------------------------------------- |
-| **Frame size**          | all            | Frames MUST NOT exceed 8 segments                                                                                |
-| **Acknowledgement**     | all            | The receiver MUST acknowledge each frame once all its segments have arrived                                      |
+| Rule                    | Modes          | Requirement                                                                                                             |
+| ----------------------- | -------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| **Frame size**          | all            | Frames MUST NOT exceed 8 segments                                                                                       |
+| **Acknowledgement**     | all            | The receiver MUST acknowledge each frame once all its segments have arrived                                             |
 | **Re-acknowledgement**  | all            | The receiver SHOULD acknowledge a duplicate of a frame it already delivered, in case the first acknowledgement was lost |
-| **Request**             | NACK, ACK+NACK | The receiver SHOULD request the missing segments of an incomplete frame after the request delay (§4.7)           |
-| **Serving requests**    | all            | The sender SHOULD retransmit the requested segments it still holds, within the bounds of §7.2                   |
-| **Full retransmission** | ACK, ACK+NACK  | The sender SHOULD retransmit all segments of a frame that is not acknowledged within the retransmission delay (§4.7) |
-| **Handover**            | ACK+NACK       | The sender SHOULD stop the full retransmission of a frame once it has served a request for it                    |
+| **Request**             | NACK, ACK+NACK | The receiver SHOULD request the missing segments of an incomplete frame after the request delay (§4.7)                  |
+| **Serving requests**    | all            | The sender SHOULD retransmit the requested segments it still holds, within the bounds of §7.2                           |
+| **Full retransmission** | ACK, ACK+NACK  | The sender SHOULD retransmit all segments of a frame that is not acknowledged within the retransmission delay (§4.7)    |
+| **Handover**            | ACK+NACK       | The sender SHOULD stop the full retransmission of a frame once it has served a request for it                           |
 
-**Note:** NACK alone cannot recover a frame none of whose segments arrived, since the receiver never learns of it; with single-segment frames this
-is every lost frame.
+**Note:** NACK alone cannot recover a frame none of whose segments arrived, since the receiver never learns of it; with single-segment frames this is
+every lost frame.
 
 ### 4.7 Timers
 
-| Timer                        | Applies to                  | Rule                                                                                                                                  | RECOMMENDED value                                                    |
-| ---------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| **Frame Timeout**            | Receiver, all modes         | SHOULD discard an incomplete frame when no further segment of it has arrived for this long; SHOULD NOT wait longer than this for a missing frame | 3 s                                                                  |
-| **Request Delay**            | Receiver, NACK, ACK+NACK    | SHOULD send one request for an incomplete frame when no further segment of it has arrived for this long                              | 200 ms                                                               |
-| **Retransmission Delay**     | Sender, ACK, ACK+NACK       | SHOULD retransmit an unacknowledged frame after this delay (§4.6.2)                                                                  | 200 ms × (Segment Count + 1) after its last segment was sent; 200 ms between further retransmissions |
-| **Retransmission Count**     | Sender, ACK, ACK+NACK       | SHOULD NOT retransmit a whole frame more than this many times                                                                         | 2                                                                    |
-| **Acknowledgement Batching** | Receiver, all reliable modes | SHOULD send an acknowledgement at most this long after the frame completed, batching frames completed meanwhile                      | 50 ms                                                                |
+| Timer                        | Applies to                   | Rule                                                                                                                                             | RECOMMENDED value                                                                                    |
+| ---------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
+| **Frame Timeout**            | Receiver, all modes          | SHOULD discard an incomplete frame when no further segment of it has arrived for this long; SHOULD NOT wait longer than this for a missing frame | 3 s                                                                                                  |
+| **Request Delay**            | Receiver, NACK, ACK+NACK     | SHOULD send one request for an incomplete frame when no further segment of it has arrived for this long                                          | 200 ms                                                                                               |
+| **Retransmission Delay**     | Sender, ACK, ACK+NACK        | SHOULD retransmit an unacknowledged frame after this delay (§4.6.2)                                                                              | 200 ms × (Segment Count + 1) after its last segment was sent; 200 ms between further retransmissions |
+| **Retransmission Count**     | Sender, ACK, ACK+NACK        | SHOULD NOT retransmit a whole frame more than this many times                                                                                    | 2                                                                                                    |
+| **Acknowledgement Batching** | Receiver, all reliable modes | SHOULD send an acknowledgement at most this long after the frame completed, batching frames completed meanwhile                                  | 50 ms                                                                                                |
 
 ### 4.8 Session Termination
 
