@@ -188,8 +188,9 @@ the Entry's identity (it addresses it via pseudonym + SURBs).
 
 Header: `version(1) || type(1) || length(2)`, length ≤ `C − 4` with `C` = 3238 (RFC-0011 application data). Types: `0x00 Segment`,
 `0x01 RetransmissionRequest`, `0x02 FrameAcknowledgement`. Request and Acknowledgement payloads are exactly `C − 4` bytes, zero-filled (receivers
-tolerate ±16 bytes during the payload-size rollout). Packets carry whole messages back to back under tag `0x02`; the receiver reads a Session's
-packets as one byte stream: an unknown version or over-long length ends the incoming stream, an unknown type or unparsable payload is skipped.
+tolerate ±16 bytes during the payload-size rollout). Packets under tag `0x02` carry messages back to back (senders SHOULD NOT split one); the
+receiver reads a Session's packets as one byte stream: an unknown version or over-long length ends the incoming stream, an unknown type or
+unparsable payload is skipped.
 
 Segmentation: frames split into ≤63 segments, `frame_id: u32` (+1 per frame from 1, or from the RFC-0009 `stream_base` of a resumed unreliable
 Session; 0 invalid; the stream ends after `0xFFFFFFFF`), `seq_num: u8` (0–62), flags byte (bit 7 = termination flag, bits 5–0 = segment count 1–63).
@@ -200,8 +201,8 @@ retransmits unacknowledged whole frames), NACK (receiver requests missing segmen
 both (serving a request stops the frame's whole-frame retransmission). Reliable frames ≤8 segments; the receiver acknowledges every complete frame and
 re-acknowledges duplicates; NACK alone cannot recover a frame none of whose segments arrived. RECOMMENDED timers: frame timeout 3 s, request delay
 200 ms, whole-frame retransmission after 200 ms × (segments + 1) then every 200 ms, ≤2 times, ACK batching 50 ms. Senders SHOULD bound the
-retransmissions they serve on request. Termination: empty single-segment frame with flags `0x81`, sent after draining pending ACKs for a bounded
-time in reliable modes.
+retransmissions they serve on request. Termination: empty single-segment frame with flags `0x81`; in reliable modes the sender first drains
+pending ACKs for a bounded time, and the receiver still sends its pending ACKs, the terminating frame's included.
 
 ## 6. Discovery, Probing and Path-Finding
 

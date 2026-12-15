@@ -36,9 +36,6 @@ as:
 - **Message segmentation**: handling messages larger than the fixed packet size
 - **Flow control**: managing transmission rates to prevent overwhelming receivers
 
-To ease adoption, HOPR nodes must provide a way for applications to use these features without reimplementing TCP [01] or UDP [02] from scratch. Since
-the HOPR protocol is not IP-based, implementing these protocols directly would require complex IP protocol emulation.
-
 The HOPR session data protocol fills this gap by providing both reliable and unreliable data transmission modes directly over the HOPR packet
 transport. Session establishment and lifecycle management are handled by the HOPR session start protocol
 ([RFC-0009](../RFC-0009-session-start-protocol/0009-session-start-protocol.md)), whilst this protocol focuses exclusively on efficient data
@@ -55,15 +52,13 @@ conventions adopted across the HOPR RFC series. Additionally, this document defi
 
 - **stream**: the sequence of frames that one endpoint of a Session sends to the other. A Session has two independent streams, one per direction.
 
-- **frame**: a logical unit of data transmission in the session protocol, of at most 63 segments, identified by its frame ID. Frame boundaries are
-  not application message boundaries, except in an unreliable Session with NoDelay, where each frame carries exactly one application datagram
-  (§4.6.1).
+- **frame**: a logical unit of data transmission in the session protocol, of at most 63 segments, identified by its frame ID. Frames need not match
+  application messages (§4.6.1).
 
 - **segment**: a fragment of a frame. Frames larger than the segment size are split into segments for transmission, with each segment carrying
   metadata about its position within the frame to enable reassembly.
 
-- **frame ID**: a 32-bit unsigned integer that identifies a frame within a stream. Frame ID values are interpreted as big-endian unsigned integers.
-  The first frame ID of a stream is 1, or the stream base (§4.3.5); each further frame increments it by exactly 1.
+- **frame ID**: a 32-bit unsigned integer that identifies a frame within a stream (§4.3.5).
 
 - **sequence number (SeqNum)**: an 8-bit unsigned integer indicating a segment's position within its frame (0-indexed, 0 to 62). This enables correct
   reassembly of frames from segments.
@@ -137,19 +132,15 @@ to:
 - **Frame ID** field (4 bytes) in Segment, Retransmission Request, and Frame Acknowledgement messages
 - Any future numeric fields added to the protocol
 
-This requirement ensures consistent interpretation across different architectures and prevents interoperability issues between implementations.
-
 #### 4.2.3 Carriage over Packets
 
 - Messages travel as [RFC-0011](../RFC-0011-application-protocol/0011-application-protocol.md) application data with the Session tag `0x02`; the
   receiver assigns them to a Session by the packet's pseudonym, the Session ID of
   [RFC-0009](../RFC-0009-session-start-protocol/0009-session-start-protocol.md).
-- A packet's application data MUST contain only messages, back to back, with no bytes between or after them.
-- Senders SHOULD NOT split a message across two packets.
+- The application data of a Session's packets, concatenated, MUST consist of messages only, with no bytes between or after them.
+- Senders SHOULD NOT split a message across two packets, since a lost part misframes the rest of the stream.
 - The receiver concatenates the application data of a Session's packets, in arrival order, into one byte stream and reads messages from it by their
   Length.
-- A split message is read whole only when its parts arrive consecutively; after a lost or reordered part, the following bytes are misframed and
-  usually end the stream (table below).
 
 | Condition                                                    | Receiver action                                                                  |
 | ------------------------------------------------------------ | -------------------------------------------------------------------------------- |
@@ -160,11 +151,11 @@ This requirement ensures consistent interpretation across different architecture
 
 #### 4.2.4 Payload Size Tolerance (Transitional)
 
-While the change of the packet payload size (hoprnet#8819) is rolled out, the `C` of two peers may differ by up to 16 bytes:
+Peers' `C` MAY differ by up to 16 bytes while a change of the packet payload size is deployed; until a later version removes this rule:
 
 - Receivers MUST accept a Length up to their own `C - 4` plus 16 bytes.
 - Receivers MUST accept a Request or Acknowledgement payload whose length differs from their own `C - 4` by at most 16 bytes, and MUST ignore trailing
-  bytes that do not form a whole entry.
+  bytes that do not form a whole entry. Any other Request or Acknowledgement length does not parse.
 
 ### 4.3 Segment Message
 
@@ -275,9 +266,6 @@ Segment `i` maps to bit `7 - i` (most significant bit first); bits are numbered 
 | 1   | `0x02` | Segment 6       | `1` = Missing, `0` = Received |
 | 0   | `0x01` | Segment 7       | `1` = Missing, `0` = Received |
 
-**Note:** This message covers only segments 0 to 7 of a frame (1-byte bitmap), so reliable modes limit frames to 8 segments. Unreliable mode sends no
-requests and allows up to 63 segments per frame.
-
 #### 4.4.3 Request Rules
 
 | Rule              | Requirement | Description                                                              |
@@ -287,8 +275,6 @@ requests and allows up to 63 segments per frame.
 | **Padding Entry** | MUST        | Receivers MUST ignore entries with Frame ID `0`                          |
 | **Entry Limit**   | MUST        | Maximum entries per message: `(C - 4) / 5`                               |
 | **Segment Limit** | MUST        | Only the first 8 segments per frame can be requested                     |
-
-A payload whose length does not match (§4.2.4) does not parse.
 
 ### 4.5 Frame Acknowledgement Message
 
@@ -317,8 +303,6 @@ title "Frame Acknowledgement Message"
 | **Entry Limit**   | MUST        | Maximum frame IDs per message: `(C - 4) / 4`                               |
 | **Completeness**  | MUST        | Only acknowledge frames that are fully received                            |
 
-A payload whose length does not match (§4.2.4) does not parse.
-
 ### 4.6 Transmission Modes
 
 The mode follows the Session's capability bits ([RFC-0009](../RFC-0009-session-start-protocol/0009-session-start-protocol.md)); both endpoints use
@@ -337,7 +321,6 @@ the same mode.
 - Endpoints send only Segment messages and ignore Requests and Acknowledgements.
 - No delivery guarantees; frames are delivered in frame-ID order, and a frame still missing after the frame timeout (§4.7) is skipped.
 - With NoDelay, a sender puts each application datagram into exactly one frame, and the receiver delivers each frame as one datagram.
-- Suitable for real-time or loss-tolerant applications.
 
 #### 4.6.2 Reliable Modes
 
@@ -348,7 +331,7 @@ the same mode.
 | **Re-acknowledgement**  | all            | The receiver SHOULD acknowledge a duplicate of a frame it already delivered, in case the first acknowledgement was lost |
 | **Request**             | NACK, ACK+NACK | The receiver SHOULD request the missing segments of an incomplete frame after the request delay (§4.7)           |
 | **Serving requests**    | all            | The sender SHOULD retransmit the requested segments it still holds, within the bounds of §7.2                   |
-| **Full retransmission** | ACK, ACK+NACK  | The sender SHOULD retransmit all segments of a frame that is neither acknowledged nor served on request within the retransmission delay (§4.7) |
+| **Full retransmission** | ACK, ACK+NACK  | The sender SHOULD retransmit all segments of a frame that is not acknowledged within the retransmission delay (§4.7) |
 | **Handover**            | ACK+NACK       | The sender SHOULD stop the full retransmission of a frame once it has served a request for it                    |
 
 **Note:** NACK alone cannot recover a frame none of whose segments arrived, since the receiver never learns of it; with single-segment frames this
@@ -360,7 +343,7 @@ is every lost frame.
 | ---------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
 | **Frame Timeout**            | Receiver, all modes         | SHOULD discard an incomplete frame when no further segment of it has arrived for this long; SHOULD NOT wait longer than this for a missing frame | 3 s                                                                  |
 | **Request Delay**            | Receiver, NACK, ACK+NACK    | SHOULD send one request for an incomplete frame when no further segment of it has arrived for this long                              | 200 ms                                                               |
-| **Retransmission Delay**     | Sender, ACK, ACK+NACK       | SHOULD retransmit a frame that is neither acknowledged nor served on request after this delay                                        | 200 ms × (Segment Count + 1) after its last segment was sent; 200 ms between further retransmissions |
+| **Retransmission Delay**     | Sender, ACK, ACK+NACK       | SHOULD retransmit an unacknowledged frame after this delay (§4.6.2)                                                                  | 200 ms × (Segment Count + 1) after its last segment was sent; 200 ms between further retransmissions |
 | **Retransmission Count**     | Sender, ACK, ACK+NACK       | SHOULD NOT retransmit a whole frame more than this many times                                                                         | 2                                                                    |
 | **Acknowledgement Batching** | Receiver, all reliable modes | SHOULD send an acknowledgement at most this long after the frame completed, batching frames completed meanwhile                      | 50 ms                                                                |
 
@@ -370,6 +353,7 @@ is every lost frame.
 2. Senders MUST NOT send data frames after a terminating segment.
 3. In a reliable mode, the sender SHOULD drain pending acknowledgements for a bounded time before sending the terminating segment.
 4. The receiver delivers the terminating frame in frame-ID order, in both modes, and then stops reading the stream.
+5. In a reliable mode, the receiver SHOULD still send the acknowledgements pending when the terminating frame arrives, that frame's included.
 
 ### 4.9 Example Message Exchanges
 
@@ -452,46 +436,31 @@ sequenceDiagram
 
 ## 5. Design Considerations
 
-### 5.1 Maximum Segments Limitation
+### 5.1 Segment Limits
 
-The protocol limits frames to 63 segments due to the 6-bit Segment Count field (0 is invalid). This provides a good balance among:
-
-- Frame size flexibility (up to 63 × (`C - 10`) bytes)
-- Protocol overhead (1 byte for sequence information)
-- Implementation complexity (simple bitmap for retransmissions, which limits reliable modes to 8 segments)
+- The 6-bit Segment Count limits frames to 63 segments (up to 63 × (`C - 10`) bytes) for 1 byte of sequence information.
+- The 1-byte Missing Bitmap covers the first 8 segments of a frame, which limits reliable modes to 8 segments; larger data uses more frames.
 
 ### 5.2 Frame ID Space
 
-The 32-bit Frame ID space allows for over 4 billion frames per stream. Frame IDs MUST increase by exactly 1 per frame to enable:
+The 32-bit Frame ID space allows for over 4 billion frames per stream. Consecutive frame IDs enable:
 
 - Duplicate detection
 - Out-of-order delivery handling
 - Simple state management
 
-Frame ID 0 is invalid; a stream ends after frame ID 4,294,967,295 (§4.3.5).
-
-### 5.3 Retransmission Request Design
-
-Limiting retransmission requests to the first 8 segments per frame:
-
-- Keeps message format simple (1-byte bitmap)
-- Covers the common case (most frames have ≤8 segments)
-- Frames requiring >8 segments can use smaller frame sizes
-
-### 5.4 Protocol Overhead (informative)
+### 5.3 Protocol Overhead (informative)
 
 - Minimum overhead per segment: 10 bytes (4 header + 6 segment header)
 - Maximum protocol efficiency: (C - 10) / C, ~99.7% for C = 3238
-- Senders MAY use smaller segments; the reference implementation caps segment data at 1452 bytes, so a segment fills 1462 of the 3238 bytes of a
-  packet's application data
+- Senders MAY use segments shorter than `C - 10` bytes.
 
 ## 6. Compatibility
 
 ### 6.1 Version Compatibility
 
 - Version 1 is the initial Session Data protocol version
-- Document version v2.0.0 is not a wire version: the Version byte stays `0x01` and the wire format did not change, since the v2.0.0 corrections
-  (Segment Count, bitmap bit order, padding) describe what implementations already send
+- Document version v2.0.0 is not a wire version: the Version byte stays `0x01` and the wire format is unchanged
 - Future versions MUST use different version numbers
 - Implementations MUST reject messages with unknown versions by ending the incoming stream (§4.2.3)
 - Version negotiation is out of scope for this specification
@@ -499,7 +468,7 @@ Limiting retransmission requests to the first 8 segments per frame:
 ### 6.2 Transport Requirements
 
 - Requires bidirectional communication channel
-- No assumptions about ordering or reliability of packets, as long as each packet carries whole messages (§4.2.3)
+- No assumptions about ordering or reliability of packets, as long as messages are not split across packets (§4.2.3)
 
 ## 7. Security Considerations
 
@@ -531,7 +500,7 @@ Limiting retransmission requests to the first 8 segments per frame:
 
 ## 10. Appendix A: Socket State Machines (informative)
 
-The state machines of a reference socket, in terms of its API events (`write_frame`, `read_frame`).
+The state machines of an example socket that follows §4.8, in terms of its API events (`write_frame`, `read_frame`).
 
 ### 10.1 Unreliable Socket State Machine
 
@@ -559,17 +528,21 @@ stateDiagram-v2
     Active --> Active: retransmit
     Active --> Closing: close
     Active --> Closing: receive_terminating
-    Closing --> Terminated: acks drained or drain time elapsed
+    Closing --> Terminated: send_terminating after acks drained or drain time elapsed
     Terminated --> [*]
 ```
 
 ## 11. Update Log
 
-- v2.0.0 (2026-12-15): Follows hoprnet master 85566e47e2; wire version unchanged. Segment Count holds the number of segments (1-63, terminating
-  segment `0x81`); bitmap bit 7 is segment 0; Request and Acknowledgement payloads exactly `C - 4` with a transitional 16-byte tolerance; carriage
-  over packets and input handling; frame IDs and stream base; ACK, NACK and ACK + NACK reliable modes, limited to 8 segments; timers replace the
-  parameter table (acknowledgement window removed); close drains acknowledgements; re-acknowledgement of duplicates; retransmission amplification;
-  socket state machines moved to Appendix A; RFC-0011 added to Related Links.
+- v2.0.0 (2026-12-15): The document now follows hoprnet master 85566e47e2; the wire version stays `0x01`.
+  - Segment Count holds the number of segments (1-63); the terminating segment is `0x81`.
+  - Missing Bitmap: bit 7 is segment 0.
+  - Request and Acknowledgement payloads are exactly `C - 4` bytes, with a transitional 16-byte receive tolerance.
+  - Added carriage over packets, input handling, frame IDs and the stream base.
+  - Added the ACK, NACK and ACK + NACK reliable modes, limited to 8 segments, and re-acknowledgement of duplicates.
+  - Timers replace the parameter table; the acknowledgement window is removed.
+  - Close drains pending acknowledgements; added retransmission amplification (§7.2).
+  - Socket state machines moved to Appendix A (informative); RFC-0011 added to Related Links.
 
 ## 12. References
 
