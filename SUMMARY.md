@@ -34,8 +34,8 @@ frames on the libp2p stream protocol `/hopr/mix/1.3.0`; any change of a packet s
 `001`.
 
 - **Alpha**: ephemeral edwards25519 point (32 bytes, compressed), blinded at every hop. Receivers reject an alpha outside the prime-order subgroup.
-- **Header**: 241 bytes plus a 16-byte Poly1305 tag: `1 + |SenderId| + 3 × RoutingInfoLen`, with `RoutingInfoLen = 1 + |ID| + |T| + |PoRString|` =
-  74 (4-byte node ID, 16-byte tag, 53-byte PoR string). The node ID is the big-endian `u32` key id the HOPR chain indexer assigns to each announced
+- **Header**: 241 bytes plus a 16-byte Poly1305 tag: `1 + |SenderId| + 3 × RoutingInfoLen`, with `RoutingInfoLen = 1 + |ID| + |T| + |PoRString|` = 74
+  (4-byte node ID, 16-byte tag, 53-byte PoR string). The node ID is the big-endian `u32` key id the HOPR chain indexer assigns to each announced
   account.
 - **EncPayload**: the 3248-byte padded payload wrapped in one PRP (Lioness over ChaCha20 + BLAKE3) layer per hop. `PacketMax` = 3247.
 - **Ticket**: 132-byte payment/PoR data for the next hop (RFC-0005); replaced at every hop. The final hop gets a zero-value ticket and may ignore it.
@@ -44,14 +44,14 @@ Path lengths: forward path 0–3 relay hops, return path 0–3 relay hops (`MAX_
 
 ### 2.2 Cryptographic instantiation (v2.0.0)
 
-| Role                   | Primitive                                                                                  |
-| ---------------------- | ------------------------------------------------------------------------------------------ |
-| EC group               | edwards25519, 32-byte compressed points; Ed25519 keys; KDF scalars clamped mod ℓ           |
-| PRP (payload layers)   | Lioness over ChaCha20 + keyed BLAKE3; 128-byte key, 24-byte IV                             |
-| PRG (header masking)   | ChaCha20 (IETF), KDF output split nonce (12) then key (32)                                 |
-| One-time authenticator | Poly1305 over the header zero-padded to a multiple of 16 bytes                             |
-| KDF                    | BLAKE3 KDF mode: `KDF(c,k,s) = blake3_kdf(c, s \|\| k)`                                    |
-| Hash-to-field HS       | `hash_to_field`, `secp256k1_XMD:SHA3-256_SSWU_RO_` (RFC 9380), DST suffixed with the tag   |
+| Role                   | Primitive                                                                                |
+| ---------------------- | ---------------------------------------------------------------------------------------- |
+| EC group               | edwards25519, 32-byte compressed points; Ed25519 keys; KDF scalars clamped mod ℓ         |
+| PRP (payload layers)   | Lioness over ChaCha20 + keyed BLAKE3; 128-byte key, 24-byte IV                           |
+| PRG (header masking)   | ChaCha20 (IETF), KDF output split nonce (12) then key (32)                               |
+| One-time authenticator | Poly1305 over the header zero-padded to a multiple of 16 bytes                           |
+| KDF                    | BLAKE3 KDF mode: `KDF(c,k,s) = blake3_kdf(c, s \|\| k)`                                  |
+| Hash-to-field HS       | `hash_to_field`, `secp256k1_XMD:SHA3-256_SSWU_RO_` (RFC 9380), DST suffixed with the tag |
 
 Shared secrets: standard SPHINX chain. For each hop `i`, `SharedSecret_i = KDF("HASH_KEY_SPHINX_SECRET", Coeff × P_i, P_i)`, `Alpha` and `Coeff`
 blinded by `B_i = KDF("HASH_KEY_SPHINX_BLINDING", Coeff × P_i, Alpha)` (a zero `B_i` is rejected). Replay protection: per-packet 16-byte
@@ -124,9 +124,9 @@ Acknowledgement {
 
 Packets that fail Sphinx decoding, ticket parsing or PoR pre-verification, and replays, get no acknowledgement; a random one is sent only when a
 header-authenticated packet fails ticket validation or later processing. Acknowledgements travel in batch packets (RFC-0004 §5.4.1): 0-hop packets
-with `NoAckFlag = 1`, a random pseudonym, no SURBs and signals 0, whose payload is a big-endian `u16` count `N` followed by `N ≤ 33`
-acknowledgements; every final packet with `NoAckFlag = 1` is such a batch, and batches are not acknowledged. Ack half-keys complete PoR challenges
-(§3) — and PIX (§7) reuses them as key material for decrypting shares.
+with `NoAckFlag = 1`, a random pseudonym, no SURBs and signals 0, whose payload is a big-endian `u16` count `N` followed by `N ≤ 33` acknowledgements;
+every final packet with `NoAckFlag = 1` is such a batch, and batches are not acknowledged. Ack half-keys complete PoR challenges (§3) — and PIX (§7)
+reuses them as key material for decrypting shares.
 
 ## 3. Incentives: Proof of Relay + Tickets (RFC-0005)
 
