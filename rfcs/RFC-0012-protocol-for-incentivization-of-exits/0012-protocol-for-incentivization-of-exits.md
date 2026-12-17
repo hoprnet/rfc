@@ -5,8 +5,8 @@
 - **Status:** Draft
 - **Author(s):** Lukas Pohanka (@NumberFour8), Qianchen Yu (@QYuQianchen)
 - **Created:** 2025-03-28
-- **Updated:** 2026-12-15
-- **Version:** v0.7.0 (Draft)
+- **Updated:** 2026-12-17
+- **Version:** v0.8.0 (Draft)
 - **Supersedes:** none
 - **Related Links:** [RFC-0003](../RFC-0003-hopr-overview/0003-hopr-overview.md),
   [RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md), [RFC-0005](../RFC-0005-proof-of-relay/0005-proof-of-relay.md),
@@ -129,14 +129,29 @@ To satisfy the goals of PIX in Section 1.3, `W` MUST ensure the anonymity of the
 
 The price of a quota (Section 2.3.7) is not carried by this protocol:
 
-- `A` and `B` MUST agree on it before `A` allocates, e.g. via a published price.
+- `A` and `B` MUST agree on it before `A` allocates, e.g. via a published price. It MAY differ between pools (Section 2.2.1).
 - `A` MUST allocate at least the price to each `SSA_i`.
 - `B` treats `SSA_i` as funded once `NotifyDeposit(SSA_i, price)` completes.
+
+### 2.2.1 Pool selection
+
+A network MAY run several pools. Each has a pool id, an unsigned 8-bit integer assigned by the registry of Appendix 6; id 0 is the network's original
+pool.
+
+- All pools of a network share the instantiation of Section 2.1, and with it the form of `SSA_i` and `SSA_Priv_i`. They MAY differ in `Data_i` and in
+  how they realise the operations above.
+- `A` chooses the pool `W` of a Session and names it by its id at Session start (Appendix 2). It MUST NOT name an id the registry has not assigned.
+- `B` MAY serve any number of pools, each at its own price and with its own range of quotas (Section 2.3.7). It MUST refuse a Session that names a
+  pool it does not serve (`UnacceptablePixParams`, Section 2.3.11).
+- `B` does not confirm the pool: its first `ExitCommitmentRequest` is its agreement to the pool `A` named, and every `Data_i` under `P` is that
+  pool's.
+- `W` is fixed for the pseudonym `P` (Section 2.3.10): `A` allocates in it, and `B` watches (`NotifyDeposit`) and withdraws in it, and in no other
+  pool.
 
 ## 2.3 Protocol flow
 
 - `A` deposits into `W` (`Deposit`), typically before it knows `B`, and keeps the `Deposit_Handle`.
-- `A` MAY then start a Session with `B` (RFC-0009), proposing the PIX parameters (Appendix 2).
+- `A` MAY then start a Session with `B` (RFC-0009), proposing the PIX parameters and naming the pool (Section 2.2.1, Appendix 2).
 - The binding uses `A`'s return-path pseudonym `P` (RFC-0004), fixed for the Session; all PIX state is kept per `P` (Section 2.3.10).
 - The agreements `SSA_Agreement_1`, `SSA_Agreement_2`, ... follow.
 
@@ -406,8 +421,8 @@ The `m`, `t+1` and `surplus` values of Section 2.3.2 constitute a _quota_ of dat
 Acceptance at Session start:
 
 - `A` advertises `m`, `t+1` and `surplus` before the PIX protocol starts (Appendix 2).
-- `B` MUST refuse the Session (`UnacceptablePixParams`) if `m` or `t+1` exceed the dimensions it can reconstruct with, or if no batch size `n` it is
-  willing to request puts `n * Q` inside the range of quotas it serves.
+- `B` MUST refuse the Session (`UnacceptablePixParams`) if it does not serve the pool `A` named (Section 2.2.1), if `m` or `t+1` exceed the dimensions
+  it can reconstruct with, or if no batch size `n` it is willing to request puts `n * Q` inside the range of quotas it serves in that pool.
 - Otherwise `B` accepts the advertised values unchanged, picks the smallest such `n` (Section 2.3.8) and echoes the values in every
   `ExitCommitmentRequest`.
 - `B` cannot choose the parameters: an echo that differs from the offer is rejected at Section 2.3.1 step 3b. The costs of the `m` / `t+1` split are
@@ -470,7 +485,7 @@ request unchanged:
 - `A` MUST NOT commit to `i = 1` again under a pseudonym it has committed under before; a fresh Session needs a new pseudonym.
 - When a Session is resumed (RFC-0009 `SessionResumed`), both parties keep the PIX state of `P` and continue it. `B` sends no new opening request; its
   next request is the successor of the batches already committed.
-- `B` resumes only under the same `params` and batch size as the original Session.
+- `B` resumes only under the same `params`, pool and batch size as the original Session.
 - `A` MUST forget the PIX state of `P` and continue under a new pseudonym when `B` refuses a resume (`NotResumable`), when the resume is answered with
   a fresh Session, or when `A` lacks its committed indices or its polynomial state for `P`; in the last two cases `A` MUST also close with
   `NotResumable`.
@@ -479,14 +494,14 @@ request unchanged:
 
 PIX uses these RFC-0009 `SessionError` codes:
 
-| Sender | Code                        | When                                                                                                                         |
-| ------ | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `B`    | `UnacceptablePixParams` (3) | refusing an offer: invalid `params`, a foreign curve, a quota outside its range, a 0-hop return path; no `Data_i` for an SSA |
-| `B`    | `Busy` (2)                  | `W` did not produce `Data_i` in time                                                                                         |
-| `B`    | `DepositNotReceived` (6)    | the allocation was not observed by the deposit deadline                                                                      |
-| `B`    | `Unknown` (0)               | any other PIX termination: a failed check, a failed `PoK_i`, a commitment deadline, shares served out of order               |
-| `A`    | `UnacceptablePixParams` (3) | `A` terminates on a request it refuses (Section 2.3.1 step 3)                                                                |
-| both   | `NotResumable` (5)          | Section 2.3.10                                                                                                               |
+| Sender | Code                        | When                                                                                                                                                   |
+| ------ | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `B`    | `UnacceptablePixParams` (3) | refusing an offer: invalid `params`, a foreign curve, a pool it does not serve, a quota outside its range, a 0-hop return path; no `Data_i` for an SSA |
+| `B`    | `Busy` (2)                  | `W` did not produce `Data_i` in time                                                                                                                   |
+| `B`    | `DepositNotReceived` (6)    | the allocation was not observed by the deposit deadline                                                                                                |
+| `B`    | `Unknown` (0)               | any other PIX termination: a failed check, a failed `PoK_i`, a commitment deadline, shares served out of order                                         |
+| `A`    | `UnacceptablePixParams` (3) | `A` terminates on a request it refuses (Section 2.3.1 step 3)                                                                                          |
+| both   | `NotResumable` (5)          | Section 2.3.10                                                                                                                                         |
 
 ### 2.3.12 Timers and limits
 
@@ -523,6 +538,10 @@ PIX uses these RFC-0009 `SessionError` codes:
   it measures, plus the `4 * sigma` margin (about 50.6 % at the defaults, Appendix 4). An Entry that wants a tighter bound buys less `surplus`.
 - **Price disagreement.** An allocation below the amount `B` requires is never treated as funded. `B` terminates, and since `A` does not know `b_i`,
   neither party can withdraw it. `A` MUST NOT allocate less than the agreed amount (Section 2.2).
+- **Pool mismatch.** `B` never states which pool it serves a Session in (Section 2.2.1). If `B` ignored the pool id, `A` would allocate in a pool `B`
+  does not watch: `B` terminates at the deposit deadline, and neither party can withdraw the allocation. The registry rule of Appendix 6 covers Exits
+  that predate pool ids. Nothing in the protocol checks that both parties mean the same pool by an id: the registry binds an id to a deployment, and
+  each party checks its own pool against it at startup (Appendix 6).
 - **Resume takeover.** `B` authorises a resume by the pseudonym `P` alone (Section 2.3.10). A party that learns `P` can take over `A`'s funded PIX
   state at `B`. Binding a resume to a secret of the original Entry is not yet specified.
 - **Anonymity.** `B` learns only `P`, `params`, the commitments and the shares. Unlinking payer and payee rests entirely on `W` (Section 2.2).
@@ -535,6 +554,9 @@ PIX uses these RFC-0009 `SessionError` codes:
   needs at least one hop. `W` gains `DepositData` and `NotifyDeposit`. Defaults are now `m = 4096`, `t+1 = 32`, derived `surplus = 79`. The cost
   model, detection latency, commitment sizes and lifetimes moved to Appendix 4 (informative), and the full-matrix mode to Appendix 5 (informative).
   Appendix 3 now follows the HOPR Curvy pool. `U = 1452` is a constant of this protocol.
+- v0.8.0 (2026-12-17): A Session names its deposit pool by a pool id (Section 2.2.1), assigned by the registry of Appendix 6; id 0 is the original
+  pool, and an entry pins the pool's deployment per public network. An Exit refuses a pool it does not serve, and may serve several, each at its own
+  price and quota range. hoprnet master 46909e5f7e implements pool 0 only: an Exit refuses every other id, and an Entry names none.
 
 # 5 References
 
@@ -610,6 +632,8 @@ The HOPR PIX is instantiated in conjunction with the Start and Session protocol,
 - `Data_i` travels in `SsaRequest` as opaque bytes per SSA index.
 - `A` advertises `params` (Section 2.3.2) in bits 127..96 of the `Additional Data` field of `StartSession` and sets the `UsePIX` capability bit
   (`0b0010_0000`). `B` echoes the same `params` in every `SsaRequest`.
+- `A` names the pool (Section 2.2.1) by its id in bits 41..34 of the same field; zero bits name pool 0. The pool id is not echoed (RFC-0009 Section
+  4.3.3).
 - The price is a per-byte price times `Q`, computed by each side; it is not on the wire.
 
 The HOPR instantiation makes these choices, in the terms of Section 2.3:
@@ -718,3 +742,26 @@ announce it, so both parties would have to agree on it out of band. A full-matri
 - Costs in full-matrix mode: `m * (t+1)` commitments, invariant in the split; `O(t)` scalar multiplications per share. The split should keep `t` as
   small as the tolerance for lost and failed shares allows.
 - At the HOPR defaults: 131 072 commitments per SSA, ≈ 4.2 MB.
+
+# Appendix 6
+
+The deposit pool registry of the HOPR network (Section 2.2.1):
+
+| Pool id | Pool                                                                                                          |
+| ------- | ------------------------------------------------------------------------------------------------------------- |
+| 0       | The original pool, in which the network settled PIX before pool ids existed: the HOPR Curvy pool (Appendix 3) |
+| 1..255  | Unassigned                                                                                                    |
+
+The deployments of the assigned pools, per public HOPR network:
+
+| Pool id | HOPR network               | Chain id     | Pool contract                                                 |
+| ------- | -------------------------- | ------------ | ------------------------------------------------------------- |
+| 0       | Piz Palu (`piz-palu-prod`) | 100 (Gnosis) | Curvy aggregator `0x3f2b578c6844b8d65b67dba4107db61d51b9020c` |
+
+- An id is assigned by a change to this appendix and MUST NOT be reassigned.
+- An entry gives the format of the pool's `Data_i` and, for every public HOPR network the pool runs on, its deployment: the chain id and the address
+  of the pool's contract. For a Curvy pool that contract is the aggregator, from which the pool's other contracts follow.
+- A party MUST verify at startup that the pool it runs under an id is the deployment this appendix lists for that id on its network, and MUST NOT use
+  the id otherwise. A network this appendix does not list, such as a local or test network, is not pinned.
+- An Exit that predates pool ids ignores the id `A` names and serves pool 0 (Section 3, pool mismatch). An id other than 0 MUST NOT be assigned while
+  such Exits can still be reached.
