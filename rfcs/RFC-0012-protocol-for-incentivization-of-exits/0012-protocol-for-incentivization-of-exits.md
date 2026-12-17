@@ -540,7 +540,8 @@ PIX uses these RFC-0009 `SessionError` codes:
   neither party can withdraw it. `A` MUST NOT allocate less than the agreed amount (Section 2.2).
 - **Pool mismatch.** `B` never states which pool it serves a Session in (Section 2.2.1). If `B` ignored the pool id, `A` would allocate in a pool `B`
   does not watch: `B` terminates at the deposit deadline, and neither party can withdraw the allocation. The registry rule of Appendix 6 covers Exits
-  that predate pool ids. Nothing in the protocol checks that both parties mean the same pool by an id; the registry entry is the only binding.
+  that predate pool ids. Nothing in the protocol checks that both parties mean the same pool by an id: the registry binds an id to a deployment, and
+  each party checks its own pool against it at startup (Appendix 6).
 - **Resume takeover.** `B` authorises a resume by the pseudonym `P` alone (Section 2.3.10). A party that learns `P` can take over `A`'s funded PIX
   state at `B`. Binding a resume to a secret of the original Entry is not yet specified.
 - **Anonymity.** `B` learns only `P`, `params`, the commitments and the shares. Unlinking payer and payee rests entirely on `W` (Section 2.2).
@@ -554,8 +555,8 @@ PIX uses these RFC-0009 `SessionError` codes:
   model, detection latency, commitment sizes and lifetimes moved to Appendix 4 (informative), and the full-matrix mode to Appendix 5 (informative).
   Appendix 3 now follows the HOPR Curvy pool. `U = 1452` is a constant of this protocol.
 - v0.8.0 (2026-12-17): A Session names its deposit pool by a pool id (Section 2.2.1), assigned by the registry of Appendix 6; id 0 is the original
-  pool. An Exit refuses a pool it does not serve, and may serve several, each at its own price and quota range. hoprnet master 46909e5f7e implements
-  pool 0 only: an Exit refuses every other id, and an Entry names none.
+  pool, and an entry pins the pool's deployment per public network. An Exit refuses a pool it does not serve, and may serve several, each at its own
+  price and quota range. hoprnet master 46909e5f7e implements pool 0 only: an Exit refuses every other id, and an Entry names none.
 
 # 5 References
 
@@ -751,7 +752,16 @@ The deposit pool registry of the HOPR network (Section 2.2.1):
 | 0       | The original pool, in which the network settled PIX before pool ids existed: the HOPR Curvy pool (Appendix 3) |
 | 1..255  | Unassigned                                                                                                    |
 
+The deployments of the assigned pools, per public HOPR network:
+
+| Pool id | HOPR network               | Chain id     | Pool contract                                                 |
+| ------- | -------------------------- | ------------ | ------------------------------------------------------------- |
+| 0       | Piz Palu (`piz-palu-prod`) | 100 (Gnosis) | Curvy aggregator `0x3f2b578c6844b8d65b67dba4107db61d51b9020c` |
+
 - An id is assigned by a change to this appendix and MUST NOT be reassigned.
-- An entry identifies one pool deployment and gives the format of its `Data_i`.
+- An entry gives the format of the pool's `Data_i` and, for every public HOPR network the pool runs on, its deployment: the chain id and the address
+  of the pool's contract. For a Curvy pool that contract is the aggregator, from which the pool's other contracts follow.
+- A party MUST verify at startup that the pool it runs under an id is the deployment this appendix lists for that id on its network, and MUST NOT use
+  the id otherwise. A network this appendix does not list, such as a local or test network, is not pinned.
 - An Exit that predates pool ids ignores the id `A` names and serves pool 0 (Section 3, pool mismatch). An id other than 0 MUST NOT be assigned while
   such Exits can still be reached.
