@@ -5,10 +5,13 @@
 - **Status:** Finalised
 - **Author(s):** Tino Breddin (@tolbrino)
 - **Created:** 2025-08-01
-- **Updated:** 2025-10-27
-- **Version:** v1.0.0 (Finalised)
+- **Updated:** 2026-12-15
+- **Version:** v1.1.0 (Finalised)
 - **Supersedes:** none
-- **Related Links:** none
+- **Related Links:** [RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md),
+  [RFC-0005](../RFC-0005-proof-of-relay/0005-proof-of-relay.md), [RFC-0006](../RFC-0006-hopr-mixer/0006-hopr-mixer.md),
+  [RFC-0009](../RFC-0009-session-start-protocol/0009-session-start-protocol.md),
+  [RFC-0012](../RFC-0012-protocol-for-incentivization-of-exits/0012-protocol-for-incentivization-of-exits.md)
 
 ## 1. Abstract
 
@@ -38,6 +41,12 @@ The terminology defined in this document serves as the authoritative reference f
   message anonymously [02, 03].
 
 - **Destination**: the node that receives a message sent through the mixnet. Also referred to as "receiver" in some contexts [02, 03].
+
+- **Entry node**: the node that starts a Session ([RFC-0009](../RFC-0009-session-start-protocol/0009-session-start-protocol.md)) and sends its forward
+  packets.
+
+- **Exit node**: the node that accepts an Entry node's Session and is the destination of its forward packets; it acts on the Entry's behalf and sends
+  replies over the Entry's SURBs.
 
 - **Peer**: a node that is connected to another node in the p2p network. Each peer has a unique identifier and can communicate with other peers. The
   terms "peer" and "node" are often used interchangeably.
@@ -88,6 +97,14 @@ The terminology defined in this document serves as the authoritative reference f
 
 - **Reply message**: a packet that is sent along the return path. Also referred to as "reply packet".
 
+- **Pseudonym**: a random identifier that stands in for the sender's identity; the packet header carries it to the destination, and replies over the
+  sender's SURBs carry the same pseudonym. An Entry node keeps one pseudonym for the whole life of a Session
+  ([RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md)).
+
+- **SURB** (**single-use reply block**): a return-path header that the sender builds for its pseudonym and sends inside a forward packet, letting the
+  destination send exactly one reply packet. It reveals only the first hop of the return path, so with at least one relay the destination learns
+  neither the sender's identity nor the rest of the path [03].
+
 - **HOPR network**: the decentralised network of HOPR nodes that relay messages to provide privacy-preserving communications with economic incentives.
 
 - **HOPR node**: a participant in the HOPR network that implements the full HOPR protocol stack and can send, receive, and relay messages while
@@ -102,10 +119,26 @@ The terminology defined in this document serves as the authoritative reference f
 - **Channel**: a payment channel between two HOPR nodes that enables efficient micropayments for relay services without requiring blockchain
   transactions for each payment.
 
-- **Mixer**: a HOPR protocol component that introduces random delays and batching to packets to break timing correlation attacks and enhance traffic
-  analysis resistance.
+- **Ticket**: a signed probabilistic payment that a node attaches to each packet for the next hop, drawn on its channel to that hop and bound to the
+  packet by a proof-of-relay challenge; the next hop can redeem it only if it wins and its challenge is solved. The ticket to the final hop has zero
+  value and uses no channel ([RFC-0005](../RFC-0005-proof-of-relay/0005-proof-of-relay.md)).
 
-## 4. References
+- **Acknowledgement**: a signed message that a node returns to the previous hop for a received packet; it carries the half-key the previous hop needs
+  to solve its ticket's challenge ([RFC-0005](../RFC-0005-proof-of-relay/0005-proof-of-relay.md)).
+
+- **Mixer**: a HOPR protocol component that introduces independent random per-packet delays to break timing correlation attacks and enhance traffic
+  analysis resistance ([RFC-0006](../RFC-0006-hopr-mixer/0006-hopr-mixer.md)).
+
+- **PIX** (**Protocol for Incentivization of eXits**): the protocol by which an Entry node pays an Exit node for the return traffic the Exit delivers
+  to it ([RFC-0012](../RFC-0012-protocol-for-incentivization-of-exits/0012-protocol-for-incentivization-of-exits.md), Draft); the Session Start
+  protocol carries its negotiation and commitment messages.
+
+## 4. Update Log
+
+- v1.1.0 (2026-12-15): Added Entry node, Exit node, pseudonym, SURB, ticket, acknowledgement and PIX. Mixer now says independent random per-packet
+  delays instead of batching. Follows hoprnet master 85566e47e2.
+
+## 5. References
 
 [01] Bradner, S. (1997). [Key words for use in RFCs to Indicate Requirement Levels](https://datatracker.ietf.org/doc/html/rfc2119). _IETF RFC 2119_.
 
