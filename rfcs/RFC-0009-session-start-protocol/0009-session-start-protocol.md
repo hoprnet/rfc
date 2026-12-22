@@ -216,6 +216,8 @@ network's original pool.
   pool's.
 - The pool is fixed for the pseudonym: a resume attempt carries the pool id of the held session (Section 4.14), and an exit node that holds a PIX
   session under the pseudonym refuses a `StartSession` that offers another pool with `NotResumable` (Section 4.15).
+- An entry node MUST NOT offer another pool under a pseudonym for which it still holds PIX state; it uses a fresh pseudonym. A request for new SSAs
+  names its session by pseudonym only, so a late one from the earlier session could not be told from one of the new session.
 - An exit node that predates these bits ignores them and serves pool `0`, which the entry node cannot detect; Section 6.1 gives the rule that covers
   this.
 
