@@ -214,7 +214,8 @@ network's original pool.
   of Section 4.14.
 - No message confirms the pool: a request for new SSAs (Section 4.8) is the exit node's agreement to the offered pool, and its deposit data is that
   pool's.
-- The pool is fixed for the pseudonym: a resume attempt carries the pool id of the held session (Section 4.14).
+- The pool is fixed for the pseudonym: a resume attempt carries the pool id of the held session (Section 4.14), and an exit node that holds a PIX
+  session under the pseudonym refuses a `StartSession` that offers another pool with `NotResumable` (Section 4.15).
 - An exit node that predates these bits ignores them and serves pool `0`, which the entry node cannot detect; Section 6.1 gives the rule that covers
   this.
 
@@ -670,8 +671,11 @@ Exit node:
   - while the original is still being processed, it MAY drop the repeat;
   - once the session is established, it SHOULD answer with the same `SessionEstablished` or `SessionResumed`, up to the limit of Section 4.10.
 - The entry node MUST ignore a reply whose challenge it no longer awaits.
-- An exit node that holds a session under a pseudonym MUST refuse any other `StartSession` under it: with `NoSlotsAvailable` if bit 33 is clear, and
-  with `NotResumable` if it is set and Section 4.14 does not apply.
+- An exit node that holds a session under a pseudonym MUST refuse any other `StartSession` under it:
+  - with `NotResumable` if bit 33 is set and Section 4.14 does not apply;
+  - with `NotResumable` if bit 33 is clear, the held session uses PIX and the request offers another deposit pool (Section 4.3.3): no repeat of that
+    request can succeed while the session is held;
+  - with `NoSlotsAvailable` otherwise.
 - The exit node MAY leave a refusal unanswered.
 - A node MUST NOT answer a malformed message, a message of unknown type, or a message that names no session or request it holds; it drops them.
 - The entry node MUST treat a missing reply like a refusal: the attempt fails at the establishment timeout.
@@ -827,8 +831,9 @@ Implementation guidance; not required for interoperability.
   repeat and silent-drop rules, and the additive-extension rule (the wire version stays `0x04`). `SsaCommit` carries constant terms only. Unknown
   capability bits are now ignored. Corrected the version history. Moved implementation guidance to Appendix 2.
 - v5.1.0 (2026-12-17): Follows hoprnet master 46909e5f7e. Additional Data bits 41..34 carry the PIX deposit pool id (Section 4.3.3): an exit node
-  refuses a pool it does not serve with `UnacceptablePixParams`, and its request for new SSAs is its agreement to the offered pool. Bits 63..42 stay
-  reserved; the resume secret no longer fits them.
+  refuses a pool it does not serve with `UnacceptablePixParams`, and its request for new SSAs is its agreement to the offered pool. A `StartSession`
+  that offers another pool under a pseudonym with a held PIX session is refused with `NotResumable` (Section 4.15). Bits 63..42 stay reserved; the
+  resume secret no longer fits them.
 
 ## 13. References
 
