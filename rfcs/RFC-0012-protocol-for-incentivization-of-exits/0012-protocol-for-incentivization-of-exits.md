@@ -629,13 +629,13 @@ The HOPR instantiation makes these choices, in the terms of Section 2.3:
 The privacy pool `W` (Section 2.2) MAY be realised by the Curvy shielded pool, with `C` = BabyJubJub (Appendix 1). This appendix describes the HOPR
 Curvy pool. The zero-knowledge circuits and the note hash are part of Curvy and are not verified here.
 
-| `W` operation   | Curvy realisation                                                                                                                                                        |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `Deposit`       | `A` shields tokens (wxHOPR on Gnosis) from its Safe into the pool, as funding notes owned by `A`'s pool identity.                                                        |
-| `DepositData`   | `B` mints a scan identity `(K, V)` per `(P, i)`: `K` a compressed secp256k1 point (33 bytes), `V` a compressed BN254 G1 point (32 bytes). `Data_i = K \|\| V`, 65 bytes. |
-| `Allocate`      | `A` spends funding notes in a zero-knowledge proof and creates a note owned by `SSA_i` (the BabyJubJub point), sealed for `(K, V)`.                                      |
-| `NotifyDeposit` | `B` finds the note with its view secret. A note counts once it is committed to the notes tree and final; the notes of `SSA_i` add up.                                    |
-| `Withdraw`      | `B` proves knowledge of `SSA_Priv_i` in a zero-knowledge proof and sends all notes of `SSA_i` to an Ethereum address.                                                    |
+| `W` operation   | Curvy realisation                                                                                                                                                                    |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Deposit`       | `A` shields tokens (wxHOPR on Gnosis) from its Safe into the pool, as funding notes owned by `A`'s pool identity.                                                                    |
+| `DepositData`   | `B` mints a scan identity `(K, V)` per `(P, i)`: `K` a compressed secp256k1 point (33 bytes), `V` a compressed BN254 G1 point (32 bytes). `Data_i` is `K` followed by `V`, 65 bytes. |
+| `Allocate`      | `A` spends funding notes in a zero-knowledge proof and creates a note owned by `SSA_i` (the BabyJubJub point), sealed for `(K, V)`.                                                  |
+| `NotifyDeposit` | `B` finds the note with its view secret. A note counts once it is committed to the notes tree and final; the notes of `SSA_i` add up.                                                |
+| `Withdraw`      | `B` proves knowledge of `SSA_Priv_i` in a zero-knowledge proof and sends all notes of `SSA_i` to an Ethereum address.                                                                |
 
 - On chain a note shows its id, the encrypted amount and token, an ephemeral key and a view tag; a spend publishes the `nullifier` of each note. The
   note id binds the owner to a per-note shared secret.
