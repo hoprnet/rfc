@@ -157,32 +157,54 @@ MSBs, packet layer → upper layer in the 4 LSBs (e.g. SURB distress/out-of-SURB
 
 ### 5.2 Session start (RFC-0009, version byte 0x04)
 
-Header: `version(1) || type(1) || length(2)`, integers big-endian. Types: `0x00 StartSession`, `0x01 SessionEstablished`, `0x02 SsaCommit`,
-`0x03 SsaRequest`, `0x04 SessionError`, `0x05 KeepAlive`.
+Header: `version(1) || type(1) || length(2)`, integers big-endian, carried with application tag `0x1`. Types: `0x00 StartSession`,
+`0x01 SessionEstablished`, `0x02 SsaCommit`, `0x03 SsaRequest`, `0x04 SessionError`, `0x05 KeepAlive`, `0x06 ForwardReceipts`, `0x07 SessionResumed`.
+Additive-extension rule: new types, codes and bits come without a version bump; receivers drop unknown types and ignore unknown bits. New message
+types are sent only after the peer opts in; new codes, flags and bits must be safe to ignore and may go to any peer.
 
-- `StartSession { challenge: u64 (CSPRNG), capabilities: u8, additional_data: [u8; 16], target: CBOR }` — `target` is what the Exit should connect to
-  (e.g. `"127.0.0.1:1234"`, a URI, or any CBOR-encodable service designator). Additional Data bits 127–96: PIX parameters word (§7) if `UsePIX`;
-  95–64: desired SURB buffer size unless `NoRateControl`; 63–0 reserved (zero).
-- Capability bits: 0 `NoDelay`, 1 `RetransmissionNack`, 2 `RetransmissionAck` (bits 0–2 only together with 3; 1+2 = combined), 3 `Segmentation`, 4
-  `NoRateControl` (Exit side only), 5 `UsePIX`; 6–7 reserved — a `StartSession` with a reserved bit set MUST be rejected.
-- `SessionEstablished { challenge (echoed), session_id: CBOR }`.
-- `SessionError { id_type: u8, id, reason: u8 }` — `0x00` challenge (before establishment, sent by the Exit) or `0x01` CBOR session ID (after
-  establishment, either peer; the receiver closes without replying). Reasons: `0x00` unknown, `0x01` no slots, `0x02` busy, `0x03` unacceptable PIX
-  params, `0x04` target not admitted; unknown codes read as `0x00`.
+- `StartSession { challenge: u64, capabilities: u8, additional_data: [u8; 16], target: CBOR }` — the Entry MUST attach SURBs (every Exit message
+  travels over them). The first challenge under a pseudonym is unpredictable; later ones strictly increase. `target` is a one-entry CBOR map:
+  `UdpStream`/`TcpStream` of a host (`Plain` DNS name or socket address; `Sealed` reserved) or `ExitNode` (`u32` service ID). Additional Data bits
+  127–96: PIX parameters word (§7) if `UsePIX`; 95–64: desired SURB buffer size unless `NoRateControl` (0 = not announced); 63–34 reserved for a
+  resume secret; 33 resume attempt; 32 forward receipts requested; 31–0 Entry idle timeout in seconds (0 = not announced). Unknown bits are ignored.
+- Capability bits: 0 `NoDelay` (no buffering; in unreliable mode one datagram per frame), 1 `RetransmissionNack`, 2 `RetransmissionAck` (bits 0–2 only
+  together with 3; 1+2 = combined), 3 `Segmentation`, 4 `NoRateControl` (Exit side only), 5 `UsePIX`, 6 `Resumable` (Entry implements resumption; PIX
+  only); 7 reserved. Unknown bits are ignored; an invalid combination of known bits is dropped as malformed.
+- `SessionEstablished { challenge (echoed), session_id: CBOR }`. `SessionResumed { challenge, stream_base: u32 (1..=2^31), session_id }` replaces it
+  for an accepted resume attempt; both directions of the resumed stream number frames from `stream_base` (RFC-0008). The Entry rejects a reply whose
+  `session_id` is not its pseudonym.
+- `SessionError { id_type: u8, id, reason: u8 }` — `0x00` challenge or `0x01` CBOR session ID; the receiver closes without replying. Refusals name the
+  challenge; after establishment the Exit names a `Resumable` Entry's instance by its opening challenge and other Sessions by session ID; the Entry
+  always uses the session ID. Reasons: `0x00` unknown, `0x01` no slots, `0x02` busy, `0x03` unacceptable PIX params, `0x04` target not admitted,
+  `0x05` cannot resume, `0x06` deposit not received; `0x03`–`0x05` are permanent; unknown codes read as `0x00`. Codes `0x00`, `0x02`, `0x03`, `0x05`
+  and `0x06` can also close an established Session.
 - `KeepAlive { flags: u8, additional_data: u64, session_id }` — mutually exclusive flags `0x01 BalancerTarget` (Entry: SURB buffer size the Exit
-  should keep) and `0x02 BalancerState` (Exit: its current SURB buffer estimate); unknown bits ignored.
+  should keep) and `0x02 BalancerState` (Exit: its current SURB buffer estimate); `0x04 ManualPing` (not sent by a SURB balancer) combines with
+  either; unknown bits ignored. The Exit sends `BalancerState` and receipts only after a keep-alive without `ManualPing`.
+- `ForwardReceipts { seq: u32, first_seq: u32, count: u16 (≤ 768), tags: count × u32, session_id }` (Exit → Entry, over SURBs only, if Additional Data
+  bit 32 was set; OPTIONAL for the Entry) — each tag is the first 4 bytes of the RFC-0004 `ReplayTag` of a Session data packet received over the
+  forward path in intervals `first_seq..=seq`. Each receipt closes the next interval (`seq` + 1) and repeats earlier intervals while they fit; an
+  interval whose tags were not all recorded makes `seq` jump by 3, so an uncovered interval number means unreported packets.
 - `SsaRequest { params: u32, deposit_data: CBOR, commitments, missing_runs, session_id }` (Exit → Entry) — `deposit_data` maps SSA index → opaque
   bytes; `commitments` are `ssa_index: u32 || G` entries (new SSAs); `missing_runs` are `ssa_index: u32 || first: u16 || last: u16` entries
   (retransmission of lost constant-term commitments; empty deposit data, no new deposit); exactly one of the two is non-empty, and `params` MUST equal
-  the advertised word. An Entry accepts ≤2 SSAs per request by default.
+  the advertised word. The Exit SHOULD re-send an unanswered request unchanged; a repeat makes no second deposit. An Entry SHOULD accept ≤2 SSAs per
+  request.
 - `SsaCommit { ssa_index: u32, coefficient_index: u16, num_polynomials: u16, proof, commitments, session_id }` (Entry → Exit) — `ssa_index ≠ 0`;
-  1–16192 `poly_index: u16 || G` entries; `proof` (`K` bytes) present iff `coefficient_index = 0`. All index-0 messages go first, each repeating the
-  proof; in HOPR's constant-term mode every `SsaCommit` has index 0. `G`/`K` = 32/64 bytes (BabyJubJub) or 33/65 (secp256k1), per the suite in
-  `params`.
+  1–16192 `poly_index: u16 || G` entries in any order, a repeated index rejected; `proof` (`K` bytes) present iff `coefficient_index = 0`. The Entry
+  sends index 0 only, each message repeating the proof; the Exit keeps the first proof it receives and ignores other indices. `G`/`K` = 32/64 bytes
+  (BabyJubJub) or 33/65 (secp256k1), per the suite in `params`.
+- Resumption (OPTIONAL): an Entry reconnects under the pseudonym of a PIX Session in unreliable mode that it opened with `Resumable`, with bit 33, a
+  greater challenge and unchanged capabilities, PIX word and bit 32. An Exit may hold Sessions for a resume window (RECOMMENDED 60 s); it takes one
+  over with `SessionResumed`, refuses otherwise with `NotResumable`, and never answers a resume attempt with a new Session. An Entry answered with
+  `SessionEstablished` sends `NotResumable` and closes. The pseudonym alone authorises a takeover.
+- Repeats: an unanswered `StartSession` is repeated unchanged with fresh SURBs (RECOMMENDED at +1, +3 and +7 s); the Exit never opens a second Session
+  for a repeat and re-sends its reply up to 4 times. Another `StartSession` under a held pseudonym gets `NoSlotsAvailable`. Refusals may go
+  unanswered; malformed or unknown-session messages are never answered, and Entries treat silence like a refusal.
 
-Default handshake timeout `5 s × (hops + 2)` (hops = forward + return path hops). HOPR Session ID = 10-byte pseudonym prefix + u64 tag suffix
-(`0xabcd…ab:123456`); the suffix is the RFC-0011 session tag. Entry-to-exit sessions inherently know the Exit's node identity; the Exit never learns
-the Entry's identity (it addresses it via pseudonym + SURBs).
+Default handshake timeout `5 s × (hops + 2)` (hops = forward + return path hops). HOPR Session ID = the Entry's 10-byte pseudonym, a CBOR byte string;
+every Session's data uses application tag `0x2` and is told apart by pseudonym. Entry-to-exit sessions inherently know the Exit's node identity; the
+Exit never learns the Entry's identity (it addresses it via pseudonym + SURBs).
 
 ### 5.3 Session data (RFC-0008, version byte 0x01)
 
