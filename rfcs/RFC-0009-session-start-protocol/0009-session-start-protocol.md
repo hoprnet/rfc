@@ -565,7 +565,7 @@ sequenceDiagram
     participant X as Exit Node
 
     Note over E,X: Session 1f2e3d4c5b6a79880a1b opened by challenge=0x00000000DEADBEEF, caps=Segmentation+UsePIX+Resumable
-    Note over X: Data stream ends; the exit node holds the session for the resume window
+    Note over X: Data stream ends and the exit node holds the session for the resume window
     E->>X: StartSession(challenge=0x00000000DEADBEF0, same caps and PIX word, AdditionalData bit 33 set, target)
     X->>E: SessionResumed(challenge=0x00000000DEADBEF0, stream_base=65602, session_id=1f2e3d4c5b6a79880a1b)
     Note over E,X: Both directions number frames from 65602
