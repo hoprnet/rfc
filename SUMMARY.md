@@ -10,7 +10,7 @@ descriptive, not normative; the individual RFCs are authoritative. Statuses are 
 | 0001 | RFC Lifecycle, Process and Structure  | Finalised      | v1.0.0  |
 | 0002 | Common mixnet terms and keywords      | Finalised      | v1.0.0  |
 | 0003 | HOPR Overview                         | Finalised      | v1.0.0  |
-| 0004 | HOPR Packet Protocol                  | Finalised      | v1.0.1  |
+| 0004 | HOPR Packet Protocol                  | Finalised      | v2.0.0  |
 | 0005 | Proof of Relay                        | Finalised      | v1.0.0  |
 | 0006 | HOPR Mixer                            | Finalised      | v1.0.1  |
 | 0007 | Economic Reward System                | Implementation | v0.3.0  |
@@ -29,84 +29,104 @@ Management (0008/0009) → Application.
 
 ### 2.1 Packet structure and size
 
-`HOPR_Packet = Alpha || Header || EncPayload || Ticket`. All packets have identical fixed size:
-`|Alpha| + |Header| + PacketMax + |PaddingTag| + |Ticket|`, where `PacketMax` is the global maximum payload size and `PaddingTag` is 1 byte.
+`HOPR_Packet = Alpha || Header || EncPayload || Ticket`, always exactly 3669 bytes (32 + 257 + 3248 + 132). Packets travel as back-to-back 3669-byte
+frames on the libp2p stream protocol `/hopr/mix/1.3.0`; any change of a packet size or layout changes that id, while the header version bits stay
+`001`.
 
-- **Alpha**: ephemeral EC public key (Curve25519), blinded at every hop.
-- **Header**: per-hop routing info, XOR-encrypted with per-hop PRG streams and filler construction for unlinkability; authenticated per hop with
-  Poly1305. Size: `1 + |Pseudonym| + 3 * RoutingInfoLen` plus a `|T|`-byte tag, with `RoutingInfoLen = 1 + |ID| + |T| + |PoRString|`.
-- **EncPayload**: payload wrapped in one PRP (Lioness over ChaCha20+BLAKE3) layer per hop.
-- **Ticket**: payment/PoR data for the next hop (RFC-0005); replaced at every hop.
+- **Alpha**: ephemeral edwards25519 point (32 bytes, compressed), blinded at every hop. Receivers reject an alpha outside the prime-order subgroup.
+- **Header**: 241 bytes plus a 16-byte Poly1305 tag: `1 + |SenderId| + 3 × RoutingInfoLen`, with `RoutingInfoLen = 1 + |ID| + |T| + |PoRString|` = 74
+  (4-byte node ID, 16-byte tag, 53-byte PoR string). The node ID is the big-endian `u32` key id the HOPR chain indexer assigns to each announced
+  account.
+- **EncPayload**: the 3248-byte padded payload wrapped in one PRP (Lioness over ChaCha20 + BLAKE3) layer per hop. `PacketMax` = 3247.
+- **Ticket**: 132-byte payment/PoR data for the next hop (RFC-0005); replaced at every hop. The final hop gets a zero-value ticket and may ignore it.
 
 Path lengths: forward path 0–3 relay hops, return path 0–3 relay hops (`MAX_INTERMEDIATE_HOPS = 3` in RFC-0014; extended path = relays + destination).
 
-### 2.2 Cryptographic instantiation (v1.0.1)
+### 2.2 Cryptographic instantiation (v2.0.0)
 
-| Role                   | Primitive                                                     |
-| ---------------------- | ------------------------------------------------------------- |
-| EC group               | Curve25519                                                    |
-| PRP (payload layers)   | Lioness wide-block cipher over ChaCha20 + BLAKE3              |
-| PRG (header masking)   | ChaCha20                                                      |
-| One-time authenticator | Poly1305                                                      |
-| KDF                    | BLAKE3 KDF mode: `KDF(c,k,s) = blake3_kdf(c, s \|\| k)`       |
-| Hash-to-field HS       | `hash_to_field`, `secp256k1_XMD:SHA3-256_SSWU_RO_` (RFC 9380) |
+| Role                   | Primitive                                                                                |
+| ---------------------- | ---------------------------------------------------------------------------------------- |
+| EC group               | edwards25519, 32-byte compressed points; Ed25519 keys; KDF scalars clamped mod ℓ         |
+| PRP (payload layers)   | Lioness over ChaCha20 + keyed BLAKE3; 128-byte key, 24-byte IV                           |
+| PRG (header masking)   | ChaCha20 (IETF), KDF output split nonce (12) then key (32)                               |
+| One-time authenticator | Poly1305 over the header zero-padded to a multiple of 16 bytes                           |
+| KDF                    | BLAKE3 KDF mode: `KDF(c,k,s) = blake3_kdf(c, s \|\| k)`                                  |
+| Hash-to-field HS       | `hash_to_field`, `secp256k1_XMD:SHA3-256_SSWU_RO_` (RFC 9380), DST suffixed with the tag |
 
 Shared secrets: standard SPHINX chain. For each hop `i`, `SharedSecret_i = KDF("HASH_KEY_SPHINX_SECRET", Coeff × P_i, P_i)`, `Alpha` and `Coeff`
-blinded by `B_i = KDF("HASH_KEY_SPHINX_BLINDING", Coeff × P_i, Alpha)`. Replay protection: per-packet
-`ReplayTag = KDF("HASH_KEY_PACKET_TAG", SharedSecret_i)`; nodes reject previously seen tags.
+blinded by `B_i = KDF("HASH_KEY_SPHINX_BLINDING", Coeff × P_i, Alpha)` (a zero `B_i` is rejected). Replay protection: per-packet 16-byte
+`ReplayTag = KDF("HASH_KEY_PACKET_TAG", SharedSecret_i)`; nodes reject recorded tags and record a tag only once the header MAC has verified; the
+record may be bounded and probabilistic.
 
-Header prefix byte per hop: bits [7–5] version (`001`), bit 4 `NoAckFlag`, bit 3 `ReplyFlag`, bits [2–0] hop position.
+Header prefix byte per hop: bits [7–5] version (`001`), bit 4 `NoAckFlag`, bit 3 `ReplyFlag`, bits [2–0] hop position. The flags are set only in the
+final hop's prefix; relays ignore them.
 
 ### 2.3 Payload format
 
 ```text
 PacketPayload {
-  signals: u4,      // flow-control signals; 0 when unused
-  num_surbs: u4,    // 0–15 SURBs carried in this packet
+  signals: u4,      // 0x0 none, 0x1 SurbDistress, 0x3 OutOfSurbs; others rejected
+  num_surbs: u4,    // at most 15 by encoding, at most 8 fit
   surbs: [SURB; num_surbs],
   user_payload: [u8]
 }
 ```
 
-Padded to exactly `PacketMax + 1` bytes: zero bytes, then a 1-byte `PaddingTag`, then the payload.
+Padded to exactly 3248 bytes: zero bytes, then the `PaddingTag` `0xAA`, then the payload; receivers take the bytes after the first `0xAA`. A packet
+without SURBs carries at most 3246 bytes of user payload.
 
 ### 2.4 Pseudonyms, SURBs and replies
 
-- **Sender pseudonym**: fixed-size identifier, randomly generated per packet but MAY carry a static prefix (at most half its size) so the sender can
-  be recognised across packets; delivered to the destination inside the final header. Indexes reply state on both sides; does not reveal identity.
-  HOPR Session IDs use a 10-byte pseudonym prefix (§5.2).
+- **Pseudonym**: 10 random bytes chosen by the sender; a Session keeps one for its whole life (§5.2).
+- **SenderId**: pseudonym (10) || SURB id (8), delivered to the destination inside the final header. A forward packet's SURB id is random; SURB `k` of
+  a packet carries `SenderId_k`, with `SenderId_1` the packet's own and `surb_id_{k+1} = BLAKE3(be32(k) || SenderId_k)[0..8]`. The recipient
+  recomputes the sequence; SURBs carry no id.
 - **SURB (single-use reply block)**: pre-built return-path header the receiver can use to send exactly one reply packet to the pseudonym owner without
   learning its identity or route.
 
 ```text
-SURB {
-  alpha: Alpha,                 // for the return path
-  header: Header,               // pre-built, ReplyFlag = 1
-  sender_key: [u8],             // keys the extra reply-PRP layer
-  first_hop_ident: [u8],        // where the receiver injects the reply
-  por_values: PoRValues         // lets the receiver create a valid ticket
+SURB {                          // 402 bytes, fixed size
+  first_hop_ident: [u8; 4],     // node ID where the receiver injects the reply
+  alpha: [u8; 32],              // for the return path
+  header: Header,               // 257 bytes, ReplyFlag = 1
+  sender_key: [u8; 16],         // keys the extra reply-PRP layer
+  por_values: PoRValues,        // 54 bytes (RFC-0005), lets the receiver create a valid ticket
+  pix: [u8; 38],                // PIX share (RFC-0012), all zero when absent
+  generation: u8                // SURB batch generation
 }
 ```
 
-The SURB creator retains a `ReplyOpener { sender_key, rp_shared_secrets }` indexed by pseudonym to unwrap replies. Reply payloads carry no SURBs and
-are encrypted with `KDF("HASH_KEY_REPLY_PRP", SenderKey, Pseudonym)` before relays add their layers. The return path is chosen by the SURB creator;
-the reply sender learns neither it nor the creator's identity. A recipient uses the SURBs of a pseudonym in reverse order of receipt (random order
-across pseudonyms sharing a static prefix).
+The SURB creator retains a `ReplyOpener { sender_key, rp_shared_secrets }`, finds it by the reply's `SenderId` and discards it after one successful
+reply. Reply payloads carry no SURBs and are encrypted with `KDF("HASH_KEY_REPLY_PRP", SenderKey, SenderId)` before relays add their layers. The
+return path is chosen by the SURB creator; the reply sender learns neither it nor the creator's identity.
 
-PIX (RFC-0012, §7) attaches an encrypted incentive share to every SURB as additional recipient data after `por_values` (a zeroed slot, `i = 0`, when
-no share is carried); its HOPR layout is `PoRValues (54 B) || EncryptedShare (38 B) || SURB generation (1 B)` = 93 bytes. RFC-0004 v1.0.1 itself does
-not define this field.
+SURB use: a replier uses a pseudonym's SURBs oldest first, those carrying a PIX share before the others; it refuses `path_len` 0 and may skip SURBs
+whose first relay it cannot pay. A share in a direct SURB (`path_len` 1) is ignored. Generation (`u8`, serial comparison with window 128): one per
+packet's SURBs, advanced only when the replier is to discard the SURBs it holds (e.g. a relay on their return paths failed), not on a mere path
+change; the replier drops SURBs whose generation differs from the batch's first, clears the pseudonym's stored SURBs on a newer generation and
+discards an older batch. Recommended opener retention at the creator: a pseudonym's openers until 600 s without sent SURBs or received replies, each
+opener at most 3600 s.
 
-SURB flow-control signals (RFC-0011 Appendix 1; interpretation is implementation-specific): `0x01` SURB distress (peer's SURB stock below a
-threshold), `0x03` out of SURBs (the packet used the sender's last SURB).
+Packet signals (RFC-0004 §3.4.2): `0x1` SURB distress (the replier is low on SURBs), `0x3` out of SURBs (the replier used its last SURB; implies
+`0x1`). They are set only on replies; any other non-zero value rejects the packet.
 
 ### 2.5 Acknowledgements
 
-Every relay, and the final recipient unless `NoAckFlag = 1`, acknowledges the packet to its upstream node with a signed
-`Acknowledgement { ack_secret, signature }` (signature over `H(ack_secret)`), where `ack_secret = HS(SharedSecret_i, "HASH_KEY_ACK_KEY")` on success
-and random on any processing or ticket-validation failure (tag as in RFC-0005; RFC-0004 §5.4 writes `"HASH_ACK_KEY"`). Acknowledgements are themselves
-standard 0-hop forward packets with `NoAckFlag = 1` and no SURBs. Ack secrets complete PoR challenges (§3) — and PIX (§7) reuses them as key material
-for decrypting shares.
+Every relay (once it has handed the packet to the next hop), and the final recipient unless `NoAckFlag = 1`, acknowledges the packet to its upstream
+node with a 96-byte acknowledgement (structure owned by RFC-0005):
+
+```text
+Acknowledgement {
+  half_key: [u8; 32],     // HS(SharedSecret_i, "HASH_KEY_ACK_KEY"), big-endian scalar; random on failure
+  signature: [u8; 64]     // Ed25519 over the 32 half_key bytes, with the acknowledging node's packet key
+}
+```
+
+Packets that fail Sphinx decoding, ticket parsing or PoR pre-verification, and replays, get no acknowledgement; a random one is sent only when a
+header-authenticated packet fails ticket validation or later processing. Acknowledgements travel in batch packets (RFC-0004 §5.4.1): 0-hop packets
+with `NoAckFlag = 1`, a random pseudonym, no SURBs and signals 0, whose payload is a big-endian `u16` count `N` followed by `N ≤ 33` acknowledgements;
+every final packet with `NoAckFlag = 1` is such a batch, and batches are not acknowledged. Ack half-keys complete PoR challenges (§3) — and PIX (§7)
+reuses them as key material for decrypting shares.
 
 ## 3. Incentives: Proof of Relay + Tickets (RFC-0005)
 
