@@ -59,7 +59,7 @@ blinded by `B_i = KDF("HASH_KEY_SPHINX_BLINDING", Coeff × P_i, Alpha)` (a zero 
 record may be bounded and probabilistic.
 
 Header prefix byte per hop: bits [7–5] version (`001`), bit 4 `NoAckFlag`, bit 3 `ReplyFlag`, bits [2–0] hop position. The flags are set only in the
-final hop's prefix; a relay rejects a prefix with either flag set.
+final hop's prefix; relays ignore them.
 
 ### 2.3 Payload format
 
@@ -72,7 +72,7 @@ PacketPayload {
 }
 ```
 
-Padded to exactly 3248 bytes: zero bytes, then the `PaddingTag` `0xAA`, then the payload; receivers reject any non-zero byte before the tag. A packet
+Padded to exactly 3248 bytes: zero bytes, then the `PaddingTag` `0xAA`, then the payload; receivers take the bytes after the first `0xAA`. A packet
 without SURBs carries at most 3246 bytes of user payload.
 
 ### 2.4 Pseudonyms, SURBs and replies
