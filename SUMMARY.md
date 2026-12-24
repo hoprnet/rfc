@@ -10,7 +10,7 @@ descriptive, not normative; the individual RFCs are authoritative. Statuses are 
 | 0001 | RFC Lifecycle, Process and Structure  | Finalised      | v1.0.0  |
 | 0002 | Common mixnet terms and keywords      | Finalised      | v1.0.0  |
 | 0003 | HOPR Overview                         | Finalised      | v1.0.0  |
-| 0004 | HOPR Packet Protocol                  | Finalised      | v2.0.0  |
+| 0004 | HOPR Packet Protocol                  | Finalised      | v3.0.0  |
 | 0005 | Proof of Relay                        | Finalised      | v1.0.0  |
 | 0006 | HOPR Mixer                            | Finalised      | v1.0.1  |
 | 0007 | Economic Reward System                | Implementation | v0.3.0  |
@@ -72,8 +72,8 @@ PacketPayload {
 }
 ```
 
-Padded to exactly 3248 bytes: zero bytes, then the `PaddingTag` `0xAA`, then the payload; receivers take the bytes after the first `0xAA`. A packet
-without SURBs carries at most 3246 bytes of user payload.
+Padded to exactly 3248 bytes: at least 16 zero bytes, then the `PaddingTag` `0xAA`, then the payload; the final hop rejects a payload whose first 16
+bytes are not zero (the Sphinx payload integrity check). A packet without SURBs carries at most 3230 bytes of user payload.
 
 ### 2.4 Pseudonyms, SURBs and replies
 

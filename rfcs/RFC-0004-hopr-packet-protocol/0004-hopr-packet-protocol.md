@@ -6,7 +6,7 @@
 - **Author(s):** Lukas Pohanka (@NumberFour8)
 - **Created:** 2025-03-19
 - **Updated:** 2026-12-24
-- **Version:** v2.0.0 (Finalised)
+- **Version:** v3.0.0 (Finalised)
 - **Supersedes:** none
 - **Related Links:** [RFC-0002](../RFC-0002-mixnet-keywords/0002-mixnet-keywords.md), [RFC-0005](../RFC-0005-proof-of-relay/0005-proof-of-relay.md),
   [RFC-0006](../RFC-0006-hopr-mixer/0006-hopr-mixer.md), [RFC-0007](../RFC-0007-economic-reward-system/0007-economic-reward-system.md),
@@ -37,9 +37,10 @@ are paid through PIX ([RFC-0012](../RFC-0012-protocol-for-incentivization-of-exi
 [RFC-0007](../RFC-0007-economic-reward-system/0007-economic-reward-system.md) describes the economic reward system.
 
 The HOPR packet format does not require a reliable underlying transport or in-order delivery, making it suitable for deployment over UDP or other
-connectionless protocols. Packet payloads are encrypted; however, payload authenticity and integrity are not guaranteed by this layer and MAY be
-provided by overlay protocols such as the session protocol ([RFC-0008](../RFC-0008-session-protocol/0008-session-protocol.md)). The packet format is
-optimised to minimise overhead and maximise payload capacity within the fixed packet size constraint.
+connectionless protocols. Packet payloads are encrypted, and the final hop detects a payload modified in transit (section 5.3.3); payload authenticity
+is not guaranteed by this layer and MAY be provided by overlay protocols such as the session protocol
+([RFC-0008](../RFC-0008-session-protocol/0008-session-protocol.md)). The packet format is optimised to minimise overhead and maximise payload capacity
+within the fixed packet size constraint.
 
 The HOPR packet consists of two primary parts:
 
@@ -57,7 +58,7 @@ The HOPR packet consists of two primary parts:
 These two parts are concatenated to form the complete HOPR packet, which has a fixed size regardless of the actual payload length to prevent traffic
 analysis based on packet size. This fixed size is achieved by padding payloads which fall below the maximum size in bytes.
 
-**This document specifies header version `001` carried on stream protocol `/hopr/mix/1.3.0` (section 2.3); its document version (v2.0.0) is not a wire
+**This document specifies header version `001` carried on stream protocol `/hopr/mix/1.3.0` (section 2.3); its document version (v3.0.0) is not a wire
 version.**
 
 ### 2.1. Conventions and terminology
@@ -114,7 +115,8 @@ The HOPR packet format requires certain cryptographic primitives in place, namel
 The concrete instantiations of these primitives are given in Appendix A. All the primitives MUST have corresponding security bounds (e.g., they all
 have 128-bit security) and the generated key material MUST also satisfy the required bounds of the primitives.
 
-The global value of `PacketMax` is the maximum size of the data in bytes allowed inside the packet payload.
+`PacketMax` is the size of the padded payload without its `PaddingTag`. Its first `ZeroPrefix` bytes are always zero (section 3.4.4), so a
+`PacketPayload` has at most `PacketMax - ZeroPrefix` bytes.
 
 The parameters of this version:
 
@@ -131,14 +133,16 @@ The parameters of this version:
 | `Header` and its OA tag                                                     | 257                            |
 | `PacketMax`                                                                 | 3247                           |
 | `PaddingTag` (value `0xAA`)                                                 | 1                              |
+| `ZeroPrefix` (all `0x00`)                                                   | 16                             |
+| `PacketPayload`, at most: `PacketMax` - `ZeroPrefix`                        | 3231                           |
 | `PaddedPayload` = `PacketMax` + `PaddingTag`                                | 3248                           |
 | `Ticket` ([RFC-0005](../RFC-0005-proof-of-relay/0005-proof-of-relay.md))    | 132                            |
 | `HOPR_Packet`                                                               | 3669 (= 32 + 257 + 3248 + 132) |
 | `SenderKey`                                                                 | 16                             |
 | `PoRValues` ([RFC-0005](../RFC-0005-proof-of-relay/0005-proof-of-relay.md)) | 54                             |
 | `SURB`                                                                      | 402                            |
-| User payload of a packet without SURBs, at most                             | 3246                           |
-| SURBs per packet, at most                                                   | 8 (= ⌊3246 / 402⌋)             |
+| User payload of a packet without SURBs, at most                             | 3230                           |
+| SURBs per packet, at most                                                   | 8 (= ⌊3230 / 402⌋)             |
 | `ReplayTag`                                                                 | 16                             |
 
 Relays per path (`N`): 0 to 3.
@@ -159,7 +163,7 @@ The REQUIRED inputs for packet creation are as follows:
 
 Paths are lists of peer public keys; the header carries their node IDs (section 2.1).
 
-The `PacketPayload` (section 3.4.2) MUST be at most `PacketMax` bytes long.
+The `PacketPayload` (section 3.4.2) MUST be at most `PacketMax - ZeroPrefix` (3231) bytes long.
 
 The pseudonym MUST be random. The SURB id of a forward packet MUST be uniformly random.
 
@@ -329,8 +333,8 @@ Header {
 The packet payload consists of the User payload given at the beginning of section 3. However, if any non-zero number of return paths has been given as
 well, the packet payload MUST consist of that many Single Use Reply Blocks (SURBs) that are prepended to the User payload.
 
-The total size of the packet payload MUST not exceed `PacketMax` bytes, and therefore the size of the User payload and the number of SURBs are
-bounded.
+The total size of the packet payload MUST not exceed `PacketMax - ZeroPrefix` bytes, and therefore the size of the User payload and the number of
+SURBs are bounded.
 
 A packet MAY only contain SURBs and no User payload. There MUST NOT be more than 15 SURBs in a single packet; at most 8 fit (section 2.2).
 
@@ -437,11 +441,13 @@ The packet payload MUST be padded in accordance with [01] to exactly `PacketMax 
 
 ```
 PaddedPayload {
-  zeros: [0x00; PacketMax - |PacketPayload|],
+  zeros: [0x00; PacketMax - |PacketPayload|],   // at least ZeroPrefix (16) bytes
   padding_tag: 0xAA,
   payload: PacketPayload
 }
 ```
+
+The first `ZeroPrefix` bytes are the zero prefix `0^κ` of [01] (section 3.3). The final hop checks them (section 5.3.3).
 
 #### 3.4.5. Payload encryption
 
@@ -697,11 +703,13 @@ The `new_payload` now MUST be `PaddedPayload`. Once the reply is processed succe
 
 In any case, the `new_payload` is `PaddedPayload`. The node MUST reject the packet unless:
 
+- the first `ZeroPrefix` (16) bytes of `new_payload` are `0x00`;
 - `new_payload` contains `0xAA`, and the bytes after its first `0xAA` (the `PacketPayload`) are non-empty;
 - `signals` is `0x0`, `0x1` or `0x3`;
 - `1 + num_surbs * |SURB| <= |PacketPayload|`.
 
-Receivers do not check the bytes before the first `0xAA`. The zero-prefix check of [01] (section 3.6) is planned for a later version.
+The zero-prefix check is that of [01] (section 3.6): a modified payload decrypts to random bytes and passes it with probability `2^-128`. Relays
+cannot check it.
 
 If `num_surbs` > 0, the contained SURBs SHOULD be stored for future reply packet creation under the pseudonym of the `SenderId`, with SURB ids per
 section 3.4.3 and the rules of section 4.3.
@@ -778,6 +786,9 @@ KDF uses and output splits:
 
 ## 7. Update Log
 
+- v3.0.0 (2026-12-24): The padded payload starts with a 16-byte zero prefix (`ZeroPrefix`), which the final hop checks: the payload integrity check of
+  [01]. A `PacketPayload` is at most 3231 bytes, a user payload without SURBs at most 3230. Packet sizes and layout are unchanged; the stream protocol
+  stays `/hopr/mix/1.3.0`.
 - v2.0.0 (2026-12-24): The document now follows hoprnet master `85566e47e2`. Header final-hop data is the 18-byte `SenderId` with derived SURB ids;
   fixed-size 402-byte SURB with PIX block and generation byte; SURB use order and generation rules; packet signal values; acknowledgement packet with
   batched acknowledgements and which failures are acknowledged; zero-value final-hop ticket; flags only in the final hop's header prefix; prime-order
