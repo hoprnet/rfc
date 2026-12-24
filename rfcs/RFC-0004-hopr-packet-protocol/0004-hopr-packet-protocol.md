@@ -32,8 +32,9 @@ designed to create indistinguishable packets sent between source and destination
 
 In the HOPR protocol, relay nodes SHOULD perform packet mixing as described in [RFC-0006](../RFC-0006-hopr-mixer/0006-hopr-mixer.md) to provide
 additional protection against timing analysis. The packet format is built on the Sphinx packet format [01] but adds per-hop information to enable
-incentivisation of relay nodes (except the last hop) for their relay services. Incentivisation of the final hop is handled separately through the
-economic reward system described in [RFC-0007](../RFC-0007-economic-reward-system/0007-economic-reward-system.md).
+incentivisation of relay nodes (except the last hop) for their relay services. The final hop receives a zero-value ticket (section 3.1). Exit nodes
+are paid through PIX ([RFC-0012](../RFC-0012-protocol-for-incentivization-of-exits/0012-protocol-for-incentivization-of-exits.md)), and
+[RFC-0007](../RFC-0007-economic-reward-system/0007-economic-reward-system.md) describes the economic reward system.
 
 The HOPR packet format does not require a reliable underlying transport or in-order delivery, making it suitable for deployment over UDP or other
 connectionless protocols. Packet payloads are encrypted; however, payload authenticity and integrity are not guaranteed by this layer and MAY be
@@ -80,6 +81,9 @@ sender.
 
 **SURB id**: 8 bytes that identify one SURB of a pseudonym (section 3.4.3).
 
+**Final hop**: the last node of an extended path: the destination of a forward packet, or the original sender of a reply. Its `HeaderPrefix` has
+`i = 0` (section 3.4.1).
+
 **SenderId**: `Pseudonym || SURB id` (18 bytes). The sender delivers it to the final hop inside the header.
 
 **Node ID** (`ID_i`): the node ID of peer `P_i`: the big-endian `u32` key id that the HOPR chain indexer assigns to each announced account. All nodes
@@ -120,14 +124,14 @@ The parameters of this version:
 | `ID` (node ID)                                                              | 4                              |
 | `T` (OA tag)                                                                | 16                             |
 | `PoRString` ([RFC-0005](../RFC-0005-proof-of-relay/0005-proof-of-relay.md)) | 53                             |
-| `RoutingInfoLen` = `1 + \|ID\| + \|T\| + \|PoRString\|`                     | 74                             |
+| `RoutingInfoLen` = 1 + `ID` + `T` + `PoRString`                             | 74                             |
 | `Pseudonym`                                                                 | 10                             |
 | `SenderId`                                                                  | 18                             |
-| `Header` = `1 + \|SenderId\| + 3 * RoutingInfoLen`                          | 241                            |
+| `Header` = 1 + `SenderId` + 3 × `RoutingInfoLen`                            | 241                            |
 | `Header` and its OA tag                                                     | 257                            |
 | `PacketMax`                                                                 | 3247                           |
 | `PaddingTag` (value `0xAA`)                                                 | 1                              |
-| `PaddedPayload` = `PacketMax + \|PaddingTag\|`                              | 3248                           |
+| `PaddedPayload` = `PacketMax` + `PaddingTag`                                | 3248                           |
 | `Ticket` ([RFC-0005](../RFC-0005-proof-of-relay/0005-proof-of-relay.md))    | 132                            |
 | `HOPR_Packet`                                                               | 3669 (= 32 + 257 + 3248 + 132) |
 | `SenderKey`                                                                 | 16                             |
@@ -547,8 +551,8 @@ On receiving SURBs for a pseudonym, with `g` the generation of the first SURB, a
 
 1. discard the SURBs whose generation is not `g`;
 2. if `g` is newer than the generation it holds for that pseudonym, discard all stored SURBs of that pseudonym, then store the batch;
-3. if `g` is older, discard the batch;
-4. otherwise store the batch.
+3. if `g` differs from the held generation and is not newer, discard the batch;
+4. if no generation is held or `g` equals it, store the batch.
 
 Lifetimes:
 
@@ -634,8 +638,8 @@ new_payload = PRP⁻¹(Kprp, encrypted_payload)
 If the processed header indicated that the packet is destined for another node, the `new_payload` is the `encrypted_payload: EncryptedPayload`. The
 updated `header` and `alpha` values from the previous steps are used to construct the forwarded packet. A new `ticket` structure is created for the
 recipient (as described in [RFC-0005](../RFC-0005-proof-of-relay/0005-proof-of-relay.md)), while the current `ticket` structure MUST be verified (as
-also described in [RFC-0005](../RFC-0005-proof-of-relay/0005-proof-of-relay.md)). If the next node is the final hop (position 1), the new ticket is a
-zero-value ticket (section 3.1).
+also described in [RFC-0005](../RFC-0005-proof-of-relay/0005-proof-of-relay.md)). If the next node is the final hop (`i = 1` in this relay's
+`HeaderPrefix`), the new ticket is a zero-value ticket (section 3.1).
 
 The forwarded packet MUST have the identical structure:
 
