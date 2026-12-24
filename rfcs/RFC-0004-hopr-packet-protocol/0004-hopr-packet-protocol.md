@@ -5,7 +5,7 @@
 - **Status:** Finalised
 - **Author(s):** Lukas Pohanka (@NumberFour8)
 - **Created:** 2025-03-19
-- **Updated:** 2026-12-15
+- **Updated:** 2026-12-24
 - **Version:** v2.0.0 (Finalised)
 - **Supersedes:** none
 - **Related Links:** [RFC-0002](../RFC-0002-mixnet-keywords/0002-mixnet-keywords.md), [RFC-0005](../RFC-0005-proof-of-relay/0005-proof-of-relay.md),
@@ -570,7 +570,9 @@ If any of the operations fail, the packet MUST be rejected. Section 5.4 says whi
 
 ### 5.1. Advancing the Alpha value
 
-A node MUST reject the packet if `Alpha` does not decompress to an edwards25519 point of order ℓ (the prime-order subgroup, identity excluded).
+A node MUST reject the packet if `Alpha` does not decompress to an edwards25519 point of order ℓ (the prime-order subgroup, identity excluded). This
+is the check `α ∈ G*` of [01] (section 3.6). For some keys a mixed-order `Alpha` yields the same shared secret as its prime-order component, so a
+modified packet would pass this hop and fail at the next.
 
 To recover the `SharedSecret_i`, the `Alpha` value MUST be transformed using the following transformation:
 
@@ -605,7 +607,7 @@ As per section 3.4.1, the `Header` consists of two byte sequences of fixed lengt
 5. The first byte of the transformed `header` represents the `HeaderPrefix`:
    - Verify that the first 3 most significant bits represent the supported version (`001`), otherwise the entire packet MUST be rejected.
    - If 3 least significant bits are not all zeros (meaning this node is a relay):
-     - If `NoAckFlag` or `ReplyFlag` is 1, the entire packet MUST be rejected.
+     - Bits 4 and 3 (`NoAckFlag`, `ReplyFlag`) are ignored.
      - `ID` = `header[1 .. 1 + |ID|]`. If `ID` is not the node ID of an announced node, the entire packet MUST be rejected.
      - `Tag_next` = `header[1 + |ID| .. 1 + |ID| + |T|]`
      - `PoRString_i` = `header[1 + |ID| + |T| .. RIL]`
@@ -691,9 +693,11 @@ The `new_payload` now MUST be `PaddedPayload`. Once the reply is processed succe
 
 In any case, the `new_payload` is `PaddedPayload`. The node MUST reject the packet unless:
 
-- `new_payload` is zero or more `0x00` bytes, then `0xAA`, then a non-empty `PacketPayload`;
+- `new_payload` contains `0xAA`, and the bytes after its first `0xAA` (the `PacketPayload`) are non-empty;
 - `signals` is `0x0`, `0x1` or `0x3`;
 - `1 + num_surbs * |SURB| <= |PacketPayload|`.
+
+Receivers do not check the bytes before the first `0xAA`. The zero-prefix check of [01] (section 3.6) is planned for a later version.
 
 If `num_surbs` > 0, the contained SURBs SHOULD be stored for future reply packet creation under the pseudonym of the `SenderId`, with SURB ids per
 section 3.4.3 and the rules of section 4.3.
@@ -770,11 +774,11 @@ KDF uses and output splits:
 
 ## 7. Update Log
 
-- v2.0.0 (2026-12-15): The document now follows hoprnet master `85566e47e2`. Header final-hop data is the 18-byte `SenderId` with derived SURB ids;
+- v2.0.0 (2026-12-24): The document now follows hoprnet master `85566e47e2`. Header final-hop data is the 18-byte `SenderId` with derived SURB ids;
   fixed-size 402-byte SURB with PIX block and generation byte; SURB use order and generation rules; packet signal values; acknowledgement packet with
-  batched acknowledgements and which failures are acknowledged; zero-value final-hop ticket; flags only in the final hop's header prefix; strict
-  padding and alpha checks; replay-tag recording rule; parameters table, node IDs and the `/hopr/mix/1.3.0` stream protocol; corrected header, filler
-  and PRP indices; exact cryptographic instantiation in Appendix A.
+  batched acknowledgements and which failures are acknowledged; zero-value final-hop ticket; flags only in the final hop's header prefix; prime-order
+  alpha check; replay-tag recording rule; parameters table, node IDs and the `/hopr/mix/1.3.0` stream protocol; corrected header, filler and PRP
+  indices; exact cryptographic instantiation in Appendix A.
 - v1.0.1 (2026-06-19): Corrected spelling to use British English.
 
 ## 8. References
