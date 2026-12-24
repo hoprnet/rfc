@@ -10,7 +10,7 @@ descriptive, not normative; the individual RFCs are authoritative. Statuses are 
 | 0001 | RFC Lifecycle, Process and Structure  | Finalised      | v1.0.0  |
 | 0002 | Common mixnet terms and keywords      | Finalised      | v1.0.0  |
 | 0003 | HOPR Overview                         | Finalised      | v1.0.0  |
-| 0004 | HOPR Packet Protocol                  | Finalised      | v1.0.1  |
+| 0004 | HOPR Packet Protocol                  | Finalised      | v2.0.0  |
 | 0005 | Proof of Relay                        | Finalised      | v1.0.0  |
 | 0006 | HOPR Mixer                            | Finalised      | v1.0.1  |
 | 0007 | Economic Reward System                | Implementation | v0.3.0  |
