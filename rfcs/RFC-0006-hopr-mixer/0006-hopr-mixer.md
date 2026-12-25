@@ -5,8 +5,8 @@
 - **Status:** Finalised
 - **Author(s):** Tino Breddin (@tolbrino)
 - **Created:** 2025-08-14
-- **Updated:** 2026-06-19
-- **Version:** v1.0.1 (Finalised)
+- **Updated:** 2026-12-25
+- **Version:** v1.1.0 (Finalised)
 - **Supersedes:** none
 - **Related Links:** [RFC-0002](../RFC-0002-mixnet-keywords/0002-mixnet-keywords.md),
   [RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md)
@@ -33,7 +33,7 @@ The HOPR mixer addresses this attack vector by:
 - **breaking temporal correlations**: introducing random delays between packet arrival and departure times, making timing-based correlation
   significantly more difficult
 - **configurable privacy-latency trade-offs**: providing tunable delay parameters to balance anonymity protection against performance requirements
-- **efficient implementation**: using a priority queue that maintains packet ordering by release time, enabling `O(log n)` operations
+- **efficient implementation**: using a bounded, time-ordered buffer whose insertion and release operations stay cheap under load
 - **high-throughput support**: maintaining mixing effectiveness even under high packet rates
 
 ## 3. Terminology
@@ -51,7 +51,10 @@ _mixing delay_: A random time interval added to a packet's transit time through 
 
 _release timestamp_: The calculated time at which a delayed packet should be forwarded from the mixer.
 
-_mixing buffer_: A priority queue that holds packets ordered by their release timestamps.
+_mixing buffer_: The bounded buffer that holds delayed packets until their release.
+
+_delay engine_: The rule that assigns each packet its delay and decides when it leaves the mixing buffer. This RFC specifies two: the uniform engine
+(§4.3.2) and the Poisson engine (§4.3.3).
 
 ## 4. Specification
 
@@ -66,40 +69,53 @@ The HOPR mixer follows a flow-based design that is split into these steps:
 
 ### 4.2. Configuration Parameters
 
-The mixer accepts the following configuration parameters that control the delay distribution:
+A mixer is configured with a buffer capacity and one delay engine with its parameters. An implementation MUST implement at least one of the two
+engines specified in §4.3 and MUST apply exactly one engine to all packets of a mixer instance.
 
-1. `min_delay`: minimum delay applied to packets (default: 0 ms). This establishes the lower bound of the delay interval.
-2. `delay_range`: the range from minimum to maximum delay (default: 200 ms). The maximum delay is `min_delay` + `delay_range`.
+| Parameter          | Engine  | Default | Meaning                                                                                 |
+| ------------------ | ------- | ------- | --------------------------------------------------------------------------------------- |
+| `capacity`         | both    | 20,000  | Maximum number of packets in the mixing buffer (§5.2)                                   |
+| `min_delay`        | uniform | 0 ms    | Lower bound of the delay interval                                                       |
+| `delay_range`      | uniform | 20 ms   | Width of the delay interval; the maximum delay is `min_delay + delay_range`             |
+| `max_delay`        | Poisson | 20 ms   | Bound on when every packet falls due (§4.3.3); `0` disables mixing                      |
+| `miss_probability` | Poisson | 0.01    | Shape of the truncated exponential delay, in the open interval `(0, 0.5)`               |
+| `target_occupancy` | Poisson | 0       | Buffer occupancy the Poisson engine aims for; `0` selects bounded-latency mode (§4.3.3) |
 
-The actual delay for each packet is randomly selected from a probability distribution over the interval `[min_delay, min_delay + delay_range]`. The
-default implementation uses a uniform distribution, but implementations MAY support additional distributions (e.g., exponential, Poisson) for enhanced
-anonymity properties.
+The default engine depends on the component:
+
+- The reference mixer library (`hopr-transport-mixer`) defaults to the Poisson engine with the defaults above.
+- The reference node (`hoprd`) selects the uniform engine with `min_delay = 0 ms` and `delay_range = 20 ms`. It does so also when its configuration
+  file names no engine, and it exposes only the uniform parameters.
+
+The delay engine is local to a node. Nodes with different engines or parameters interoperate without restriction.
 
 ### 4.3. Core Components
 
 #### 4.3.1. Delay Assignment
 
-When a packet arrives at the mixer, the following operations are performed:
+When a packet arrives at the mixer, the delay engine draws its random delay (or, for the Poisson engine, its release tag) once, and the packet is
+inserted into the mixing buffer with it. No further randomness is drawn for the packet until it is released.
 
-1. A random delay is generated using a cryptographically secure random number generator (CSPRNG)
-2. The release timestamp is calculated as `current_time + random_delay`
-3. The packet is wrapped with its release timestamp metadata
-4. The wrapped packet is inserted into the mixing buffer, ordered by release timestamp
-
-To generate a satisfactory random delay, the following conditions MUST be met:
+To generate a satisfactory random delay, the following conditions MUST be met by both engines:
 
 - MUST use a CSPRNG with sufficient entropy (at least 128 bits of entropy)
 - MUST generate independent delays per packet, with no correlation or reuse across packets
-- SHOULD use uniform distribution as the baseline; other distributions (e.g., exponential, Poisson) MAY be supported via configuration
 - MUST NOT leak information about delay values through timing side channels
 
-Different mixing strategies produce different results. A uniform distribution will provide a simple baseline that is easy to implement and analyse.
-More advanced strategies like Poisson mixing (as used in Loopix [02]) can provide stronger anonymity properties by making packet timings less
-distinguishable from cover traffic patterns, but require careful parameter tuning and integration with cover traffic generation.
+The two engines trade simplicity against anonymity. The uniform engine is a simple baseline that is easy to implement and analyse. The Poisson engine
+draws exponentially distributed delays, as in Loopix [02], which makes packet timings harder to link. It truncates the distribution so that every
+packet falls due within `max_delay`; the truncated delays are therefore not memoryless.
 
-#### 4.3.2. Mixing buffer
+#### 4.3.2. Uniform engine
 
-The mixer maintains packets in a data structure where:
+The uniform engine draws each packet's delay uniformly from the half-open interval `[min_delay, min_delay + delay_range)`. The reference
+implementation draws whole milliseconds, so the largest delay it assigns is `min_delay + delay_range − 1 ms`. The release timestamp is
+`current_time + delay`, taken from a monotonic clock.
+
+The interval is empty when `delay_range` is zero, so `delay_range` MUST be greater than zero unless `min_delay` is zero too (§4.5.1). An
+implementation MUST reject `min_delay > 0` with `delay_range = 0` at configuration time; a fixed, non-zero delay is not supported.
+
+The uniform engine keeps packets in a mixing buffer where:
 
 - Packets are ordered by their release timestamps
 - The packet with the earliest release time is always at the top
@@ -108,15 +124,48 @@ The mixer maintains packets in a data structure where:
 
 This ensures efficient processing even under high-load conditions.
 
+#### 4.3.3. Poisson engine
+
+The Poisson engine releases packets against a virtual clock instead of per-packet wall-clock deadlines. It derives two constants from its parameters:
+
+```text
+g_max  = ln(1 / miss_probability)
+mu_max = max_delay / g_max
+```
+
+The engine keeps a dimensionless virtual time `V`. On every arrival and on every release check at wall-clock time `t`, `V` advances by
+`(t − t_last) / mu_max`, where `t_last` is the time of the previous advance. When `target_occupancy > 0`, each accepted arrival also advances `V` by
+`1 / target_occupancy`.
+
+When a packet is accepted, the engine advances `V` and draws `g` from the exponential distribution with mean 1, truncated to `[0, g_max)`, by inverse
+transform: `g = −ln(1 − u · (1 − e^(−g_max)))` with `u` uniform in `[0, 1)`. The packet's release tag is `V + g`. The packet is released once `V`
+reaches its tag.
+
+This gives the engine the following properties:
+
+- **Hard bound**: `V` advances by at least `(t − t_last) / mu_max`, so every packet is due within `mu_max · g_max = max_delay` of its arrival, under
+  any load. A packet released later than that was held up by a late release check, not by its tag.
+- **Catch-up**: a late release check advances `V` further and releases more packets at once.
+- **Bounded-latency mode** (`target_occupancy = 0`, the default): each delay is `mu_max · g`, a truncated exponential delay whose distribution does
+  not depend on load. Its mean is `mu_max · (1 − miss_probability · g_max / (1 − miss_probability))`, about 4.14 ms at the defaults.
+- **Constant-privacy mode** (`target_occupancy > 0`): arrivals advance the clock as well, so under high load the buffer occupancy stays near
+  `target_occupancy` and the delays shrink. Under low load the delays grow towards, but never past, `max_delay`.
+
+On each release check the engine releases every packet whose tag is due and MUST emit the released packets in a uniformly random order. When the
+buffer becomes empty, `V` MAY be reset to zero. When `max_delay = 0`, the engine applies no delay and releases packets in arrival order.
+
+The reference implementation keeps the buffer as an unordered list and scans it on each release check. It wakes at the earliest pending tag, no sooner
+than 100 µs after the previous check, and at least every 200 ms while the buffer is empty.
+
 ### 4.4. Operational Behaviour
 
 #### 4.4.1. Packet processing flow
 
-Packet processing SHOULD use the following flow:
+With the uniform engine, packet processing SHOULD use the following flow:
 
 ```
 1. Packet arrives at mixer via sender
-2. Random delay is generated: delay ∈ [min_delay, min_delay + delay_range]
+2. Random delay is generated: delay ∈ [min_delay, min_delay + delay_range)
 3. Release timestamp calculated: release_time = now() + delay
 4. Packet wrapped with timestamp and inserted into buffer
 5. Receiver woken if sleeping
@@ -125,11 +174,14 @@ Packet processing SHOULD use the following flow:
 6a. Upon wake (including after system sleep), release all packets with `release_time` ≤ current_time before sleeping again
 ```
 
+With the Poisson engine, an arriving packet gets its release tag (§4.3.3) and is added to the buffer; on each wake the engine advances `V`, releases
+every due packet in random order, and sleeps until the earliest remaining tag falls due.
+
 #### 4.4.2. Timer Management
 
 The mixer requires a timer that is able to:
 
-- Wake the mixer at the next packet's `release_time`
+- Wake the mixer at the next packet's `release_time` (uniform engine) or when the earliest release tag falls due (Poisson engine)
 - Use minimal system calls and context switches
 - Handle concurrent access safely
 - Use a monotonic clock source (not wall clock) for computing `release_time`
@@ -141,7 +193,7 @@ NOTE: The need for a dedicated timer MAY be satisfied automatically when using a
 
 #### 4.5.1. Zero Delay Configuration
 
-When both `min_delay` and `delay_range` are zero:
+When both `min_delay` and `delay_range` are zero (uniform engine), or `max_delay` is zero (Poisson engine):
 
 - Packets pass through without mixing
 - Original packet order is preserved
@@ -161,17 +213,21 @@ An implementation should prioritise:
 ### 5.2. Abuse Resistance and Resource Limits
 
 - **timing attacks**: Random delays must use cryptographically secure randomness
-- **statistical analysis**: Uniform distribution is a simple baseline; stronger timing strategies (e.g., exponential/Poisson as in Loopix [02])
-  provide better resistance to pattern inference
+- **statistical analysis**: The uniform engine is a simple baseline; the Poisson engine's exponential delays, as in Loopix [02], give better
+  resistance to pattern inference
 - **queue bounds and DoS**: The mixer MUST use a bounded buffer with backpressure. Implementations MUST define behaviour when full (e.g., drop-tail
-  oldest/newest, randomised drop, or reject upstream sends) and expose metrics/alerts to prevent memory exhaustion attacks.
+  oldest/newest, randomised drop, or reject upstream sends) and expose metrics/alerts to prevent memory exhaustion attacks. In the reference
+  implementation both engines count buffered packets plus slots promised to waiting senders against `capacity`. A sender that waits for readiness is
+  suspended until a slot frees; a send that does not wait is rejected with a "full" error, and a rejected packet does not affect the delays of the
+  buffered ones.
 
 ### 5.3. Monitoring and Metrics
 
 The mixer should track:
 
 - Current queue size
-- Average packet delay (over configurable window)
+- Average packet delay (the reference implementation averages over `5 × d` packets, where `d` is the engine's maximum delay in milliseconds:
+  `min_delay + delay_range` or `max_delay`)
 
 These metrics aid in:
 
@@ -203,8 +259,9 @@ The mixer does not protect against:
 - **increased latency**: Every packet experiences additional delay
 - **memory usage**: Buffering packets requires memory proportional to traffic volume and queue size
 - **complexity**: Adds another component to the protocol stack, which even makes node-local debugging harder
-- **simplistic nature**: The mixing does not account for the total count of elements in the buffer. With increasing numbers of messages in the mixer,
-  the generated delay can decrease without sacrificing the mixing properties.
+- **simplistic nature**: The uniform engine, and the Poisson engine in bounded-latency mode, do not account for the number of packets in the buffer.
+  With more packets in the mixer, the delay could decrease without weakening the mixing. Only the Poisson engine's constant-privacy mode (§4.3.3)
+  adapts to load.
 
 ## 8. Alternatives
 
@@ -213,11 +270,9 @@ Alternative mixing strategies considered:
 - **batch mixing**: Release packets in fixed-size batches (higher latency)
 - **threshold mixing**: Release when buffer reaches a certain size (variable latency)
 - **stop-and-go mixing**: Fixed delays at each hop (predictable patterns)
-- **poisson mixing**: As implemented in Loopix [02], uses Poisson-distributed delays that make real traffic harder to distinguish from cover traffic.
-  This can provide stronger anonymity properties but requires careful parameter tuning and integration with cover traffic.
 
-The current continuous mixing approach with uniform distribution is a simple baseline that balances latency and anonymity while being easier to
-implement and analyse.
+Both engines of this RFC are continuous mixing: every packet gets its own delay, and no packet waits for a batch or a threshold. The Poisson engine
+(§4.3.3) follows Loopix [02] in drawing exponential delays, but it truncates them at `max_delay` and does not tie them to cover traffic.
 
 ## 9. Unresolved Questions
 
@@ -228,12 +283,15 @@ implement and analyse.
 
 ## 10. Future Work
 
-- **poisson mixing implementation**: Implement Poisson mixing (exponentially distributed per-packet delays derived from a Poisson process) as
-  described in Loopix [02] to provide stronger anonymity properties when combined with cover traffic
+- **cover traffic coupling**: Combine the Poisson engine with node-local cover traffic, as in Loopix [02], so that real packets are harder to
+  distinguish from cover packets
 - Performance optimisations for hardware acceleration
 
 ## 11. Update Log
 
+- v1.1.0 (2026-12-25): Follows hoprnet `d83aa28`. The uniform engine's default `delay_range` is 20 ms (was 200 ms) and its interval is half-open.
+  Added the Poisson engine (§4.3.3), the default of the reference mixer library; `hoprd` selects the uniform engine. Added the `capacity` parameter
+  (20,000) and the reference full-buffer behaviour. A zero `delay_range` with a non-zero `min_delay` is invalid (it used to mean a fixed delay).
 - v1.0.1 (2026-06-19): Corrected spelling to use British English.
 
 ## 12. References

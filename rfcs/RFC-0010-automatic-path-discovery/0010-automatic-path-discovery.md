@@ -5,12 +5,13 @@
 - **Status:** Finalised
 - **Author(s):** Tibor Csóka (@Teebor-Choka)
 - **Created:** 2025-02-25
-- **Updated:** 2026-09-14
-- **Version:** v1.2.0 (Finalised)
+- **Updated:** 2026-12-25
+- **Version:** v1.3.0 (Finalised)
 - **Supersedes:** none
 - **Related Links:** [RFC-0002](../RFC-0002-mixnet-keywords/0002-mixnet-keywords.md),
   [RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md), [RFC-0005](../RFC-0005-proof-of-relay/0005-proof-of-relay.md),
-  [RFC-0008](../RFC-0008-session-protocol/0008-session-protocol.md), [RFC-0009](../RFC-0009-session-start-protocol/0009-session-start-protocol.md)
+  [RFC-0008](../RFC-0008-session-protocol/0008-session-protocol.md), [RFC-0009](../RFC-0009-session-start-protocol/0009-session-start-protocol.md),
+  [RFC-0011](../RFC-0011-application-protocol/0011-application-protocol.md), [RFC-0014](../RFC-0014-path-finding/0014-path-finding.md)
 
 ## 1. Abstract
 
@@ -189,15 +190,15 @@ The following properties apply to loopback path probing:
 
 - The number of intermediate relay nodes `n` MUST lie within `1 ≤ n ≤ MAX_INTERMEDIATE_HOPS`, where `MAX_INTERMEDIATE_HOPS` is the maximum number of
   intermediate relays supported by the HOPR packet format defined in [RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md). The
-  value of `n` SHOULD vary across probes to distribute coverage and avoid predictable probing patterns. The reference implementation varies `n` by a
-  deterministic rotation over the supported intermediate hop counts, emitting one batch per hop count each interval; randomness is applied only when
-  selecting which candidate path of a given hop count to probe. Single-relay paths are excluded by the current profile, since a one-hop loopback lets
-  the sole relay observe that its predecessor and successor are the same node.
+  value of `n` SHOULD vary across probes to distribute coverage and avoid predictable probing patterns. The reference implementation draws candidates
+  of `n = 2` and `n = 3` (up to 100 of each per pass) and offers them in the order described in §4.2.1.4. Single-relay paths are excluded by the
+  current profile, since a one-hop loopback lets the sole relay observe that its predecessor and successor are the same node.
 - Each probe MUST carry a path identifier and a timestamp so that observations can be attributed to specific edges upon loopback completion (see
   §4.3.3).
 - The originator MUST verify that the loopback probe returns to itself before recording any observations from it.
-- The probe payload MUST be indistinguishable in shape from cover traffic at each relay node (same transport tag, same payload size class). Loopback
-  probes carry no SURB, since the path already terminates at the originating node.
+- The probe payload MUST be indistinguishable in shape from cover traffic at each relay node. Every HOPR packet has the same size, and the application
+  tag ([RFC-0011](../RFC-0011-application-protocol/0011-application-protocol.md)) travels encrypted for the destination, which for a loopback is the
+  originator itself. Loopback probes carry no SURB, since the path already terminates at the originating node.
 - Loopback probing MAY be realised via the session protocol ([RFC-0008](../RFC-0008-session-protocol/0008-session-protocol.md)) or via an equivalent
   ephemeral mechanism. Formal session establishment is OPTIONAL for probing traffic.
 
@@ -221,8 +222,8 @@ graph TD;
 
 _Fig. 2: Network topology for loopback path probing_
 
-The probing traffic from node A would follow the loopback path probing pattern, with the hop count `n` taken in turn from the supported values and
-only the candidate path of each hop count chosen at random:
+The probing traffic from node A would follow the loopback path probing pattern, with candidate paths of the supported hop counts offered in the order
+of §4.2.1.4:
 
 ```ascii
 A -> B -> F -> A
@@ -255,9 +256,22 @@ additional anonymity, repeated observations of this value averaged over longer t
 By aggregating such measurements across multiple paths, implementations can build a statistical model of individual node performance characteristics.
 
 When a loopback probe returns, the latency contribution of each intermediate edge that is not yet independently known can be estimated by subtracting
-the known latencies of the remaining edges from the total observed round-trip time. The reference implementation attributes the residual to the
-penultimate edge of the probed path (the one edge whose latency the return isolates), guarded by a plausibility bound on the round-trip time and a
-future-timestamp check so that clock skew or implausibly large round-trip times do not corrupt the per-edge estimates.
+the known latencies of the remaining edges from the total observed round-trip time. The reference implementation does this as follows:
+
+- **Targets**: the interior edges of the loop (all edges but the first and the closing one) that hold no latency yet, or only a share of an earlier
+  split. If there is none, the target is the penultimate edge.
+- **Residual**: the round-trip time minus the latencies of all non-target edges, each taken from its intermediate stream or else its immediate stream.
+  The residual is split evenly over the targets. A share from a split is replaced by the first measurement that isolates the edge on its own. When the
+  known latencies already exceed the round-trip time, no latency is recorded.
+- **Credit**: every edge of the loop counts as a returned loopback, without changing its latency.
+- **Guards**: a probe whose timestamp lies in the future, whose round-trip time exceeds a plausibility bound (default 30 s), or whose path identifier
+  does not resolve to a complete chain of edges in the graph is discarded, so that clock skew or a changed topology does not corrupt per-edge
+  estimates.
+- **Lost probe**: when a loopback probe times out, every edge of the loop except the closing one records a failure, because the relay that dropped it
+  cannot be identified.
+
+The per-edge latency samples feed the sliding-minimum estimator of [RFC-0014](../RFC-0014-path-finding/0014-path-finding.md) §4.1, which reduces the
+influence of the positive mixing delays the relays add.
 
 ##### 4.2.1.4 Probe scheduling and prioritisation
 
@@ -271,15 +285,27 @@ Implementations SHOULD order pending probes by a priority that combines at least
 The exact weighting formula is left to implementations. The requirement is only that both staleness and current score participate in prioritisation
 decisions.
 
-In the reference implementation this prioritisation applies to immediate-neighbour probes, which are scored per edge as:
+The reference implementation (`hopr-ct-full-network` 0.17.0) generates probes only when the transport pulls the next one, and keeps two independent
+streams that are merged fairly:
 
-```ascii
-priority = staleness_weight · min(staleness, 300s)/300s + quality_weight · (1 − score) + base_priority
-```
+- **Immediate-neighbour probes**: each pull selects one peer. A peer is selected on every pull until it has `stable_samples` probe outcomes (default
+  `5`) since its last disconnect. Such peers come first, in random order, then measured peers whose probe success rate or acknowledgement rate fell
+  below its threshold (defaults `0.5` and `0.5`), largest total shortfall first, then peers whose last probe is older than `neighbor_recheck_age`
+  (default 300 s), oldest first. A measured, healthy, connected peer is otherwise left alone, except that on each pull one such peer is drawn again at
+  random with probability `readd_probability` (default `0.01`). With `probe_connected_only`, a peer observed to be disconnected is skipped.
+- **Loopback probes**: each pass over the candidate loops orders them in three tiers: loops crossing an edge whose SURB delivery collapsed or is
+  severely degraded (§4.2.5), then loops with an interior edge that has no latency yet, then measured loops. Within the last two tiers,
+  `best_path_share` of the probes (default `0.9`) go to the paths that path-finding values most, up to `best_set_size` paths (default `100`) across
+  both tiers, and the rest explore the remaining candidates. The two sets are interleaved: at position `p` of the pass (counting from 1) the next
+  exploration candidate is taken when fewer than `(1 − best_path_share) · p` exploration candidates precede it, and a best-set candidate otherwise.
+  While both sets last, every prefix of `p` candidates thus holds `⌈(1 − best_path_share) · p⌉` exploration candidates. With the default share the
+  pass starts with one exploration candidate, then nine best-set candidates, and repeats. Either set fills the rest of the pass once the other is
+  exhausted. A loop that path-finding values at zero, such as one through a starved relay, keeps a floor weight of `0.05` so that it is still probed
+  and can recover. A loop whose every edge carries healthy SURB evidence is skipped, and loops offered in the previous pass are moved back in the next
+  one.
 
-with defaults `staleness_weight = 0.4`, `quality_weight = 0.3`, `base_priority = 0.3`, and an unobserved edge forced to maximum priority (staleness
-300 s, score 0). Loopback path candidates are not individually prioritised this way; they are assigned a uniform `base_priority` weight and selected
-by weighted shuffle among candidates of the same hop count (§4.2.1.2).
+An idle stream re-reads the graph after `recheck_interval` (default 30 s) or when it is woken explicitly. The staleness and score requirements above
+are met by the stale-peer recheck and the degraded-peer and anomaly tiers.
 
 ##### 4.2.1.5 Prober deployment profiles (informative)
 
@@ -363,9 +389,12 @@ The reference implementation records SURB round trips as follows:
   per-edge peak (half-life equal to the window) and discounted by a short-term trend factor when recent delivery falls below half the windowed average
   (trend floor `0.5`).
 
-- **Combination**: the resulting SURB delivery rate is combined with the loopback-probe success rate by taking the pessimistic minimum, so that either
-  signal alone can down-weight an edge and neither masks the other. The signal is a soft discount on the edge score (§4.2.2), never a hard exclusion —
-  consistent with the passive-exclusion tier of §4.2.3.
+- **Combination**: where SURB traffic crossed the edge in the window, its delivery rate replaces the loopback-probe success rate, because traffic
+  reacts at data rates while probes run on an interval. While the edge's own loopbacks keep returning, the larger of the two rates is used instead:
+  SURBs that the counterparty has not spent yet read the same as lost ones, and a relay cannot tell a probe from a reply. The rate is a soft discount
+  on the edge score (§4.2.2). Only when every witness reads exactly zero (no SURB came back, and no loopback returned or, once enough loopbacks
+  crossed the edge, their return share stayed below `min_loopback_return_rate`) is the relay treated as starved and left out of routing, while probing
+  continues to reach it, consistent with §4.2.3. The exact rules are in [RFC-0014](../RFC-0014-path-finding/0014-path-finding.md) §4.1 and §4.2.
 
 The consumption of this signal by path selection is specified in [RFC-0014](../RFC-0014-path-finding/0014-path-finding.md) §4.2.
 
@@ -458,13 +487,26 @@ title "Loopback Path-Telemetry Payload (64 B)"
 
 | Field               | Size     | Byte order             | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | ------------------- | -------- | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Probe ID**        | 8 bytes  | N/A (byte string)      | An opaque identifier assigned by the probing node at emission time. Used to correlate the returned telemetry with the original probe record.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| **Probe ID**        | 8 bytes  | N/A (byte string)      | An opaque random identifier assigned by the probing node at emission time. The reference implementation correlates a returned probe by its application tag instead (see below).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | **Path Identifier** | 40 bytes | Per-slot little-endian | Five consecutive 8-byte slots, each encoding one 64-bit node identifier for the probed path in traversal order. Each identifier is derived from the node's off-chain public key by taking its leading 8 bytes as a big-endian 64-bit integer, with the value `0` remapped to `1` so that a real node can never collide with the padding value. Slot 0 SHALL encode the originating node, each subsequent non-zero slot SHALL encode the next relay on the path, and the final non-zero slot SHALL encode the loopback/terminating node. Paths shorter than five nodes SHALL be encoded by setting every unused trailing slot to `0x0000000000000000`. A zero-valued slot is padding, not a node identifier; therefore the value `0` is reserved and cannot occur as a valid identifier. Receivers SHALL interpret the path length as the number of consecutive non-zero slots starting at slot 0, and any non-zero slot that appears after a zero-valued slot SHALL be treated as an invalid encoding. The derived 64-bit identifier is computed big-endian from the public key but serialised into its wire slot in little-endian byte order. |
 | **Timestamp**       | 16 bytes | Big-endian             | Milliseconds since the UNIX epoch at the time the probe was emitted, serialised as a 128-bit unsigned integer in big-endian byte order. Compared against the wall clock upon loopback return to derive end-to-end path latency.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 
 **Note on byte order and fixed-width encoding**: The path identifier uses little-endian per-slot encoding, while the timestamp uses big-endian
 encoding. This mixed convention is a known limitation; see §10. The 40-byte path identifier is a fixed-width representation of a variable-length path
 of up to five nodes; shorter paths are right-padded with zero-valued 8-byte slots as specified above.
+
+##### Application tags
+
+Probe messages are carried as application data ([RFC-0011](../RFC-0011-application-protocol/0011-application-protocol.md)):
+
+- Neighbour probes (Ping and Pong) use the reserved probing tag `0`. A loopback path-telemetry message received under this tag is ignored.
+- Each loopback probe uses its own tag, which the probing node allocates from a range outside the reserved tags that it keeps for its own loopback
+  traffic, and releases when the probe returns or expires. Because a loopback probe is addressed to the probing node itself, only that node interprets
+  the tag, and no other node needs to agree on the range. The range MUST lie above the reserved tags `0x0`–`0xf` and MUST NOT overlap tags the node
+  uses for other traffic addressed to itself. The reference implementation (hoprnet `transport/tag-allocator`) allocates from `0x10` up to `0xffff`:
+  by default tags 16–4,015 go to session telemetry and tags 4,016–65,535 to loopback probes. The reference implementation recognises a returned
+  loopback probe by this tag and records the telemetry it stored when it sent the probe, so the returned payload is not trusted: a packet that reaches
+  the originator under a tag it allocated for a pending loopback probe is taken as that probe's return (§4.2.1.2).
 
 ### 4.4 Component placement
 
@@ -650,6 +692,13 @@ Future development of the automatic path discovery mechanism SHOULD focus on the
 8. **Active adversary detection**: Develop heuristics for distinguishing benign packet loss from deliberately adversarial behaviour, building on the
    passive exclusion mechanism of §4.2.3.
 
-## 12. References
+## 12. Update Log
+
+- v1.3.0 (2026-12-25): Follows hoprnet `d83aa28`, hopr-network-graph 0.18.0 and hopr-ct-full-network 0.17.0; the wire format is unchanged. Loopback
+  latency attribution splits the residual over unmeasured interior edges (§4.2.1.3). Replaced the reference probe scheduling with the pull-driven
+  neighbour and loopback streams (§4.2.1.4). The SURB delivery rate replaces the loopback rate, or the larger is used while loopbacks return, instead
+  of the minimum of the two (§4.2.5). Added the application tags of probe messages (§4.3.3).
+
+## 13. References
 
 [01] Bradner, S. (1997). [Key words for use in RFCs to Indicate Requirement Levels](https://datatracker.ietf.org/doc/html/rfc2119). _IETF RFC 2119_.

@@ -12,15 +12,15 @@ descriptive, not normative; the individual RFCs are authoritative. Statuses are 
 | 0003 | HOPR Overview                         | Finalised      | v1.0.0  |
 | 0004 | HOPR Packet Protocol                  | Finalised      | v1.0.1  |
 | 0005 | Proof of Relay                        | Finalised      | v1.0.0  |
-| 0006 | HOPR Mixer                            | Finalised      | v1.0.1  |
+| 0006 | HOPR Mixer                            | Finalised      | v1.1.0  |
 | 0007 | Economic Reward System                | Implementation | v0.3.0  |
 | 0008 | Session Data Protocol                 | Finalised      | v1.0.0  |
 | 0009 | Session Start Protocol                | Finalised      | v4.0.0  |
-| 0010 | Automatic path discovery              | Finalised      | v1.2.0  |
+| 0010 | Automatic path discovery              | Finalised      | v1.3.0  |
 | 0011 | Application Layer protocol            | Finalised      | v1.0.0  |
 | 0012 | Protocol for Incentivization of eXits | Draft (PR)     | v0.6.0  |
 | 0013 | Return Path Incentivization           | Raw (PR stub)  | v0.1.0  |
-| 0014 | Path-finding                          | Finalised      | v1.1.0  |
+| 0014 | Path-finding                          | Finalised      | v1.2.0  |
 
 Protocol stack (RFC-0003), bottom to top: Transport (TCP/UDP/QUIC/...) → HOPR Packet Protocol (0004) → HOPR Application Protocol (0011) → Session
 Management (0008/0009) → Application.
@@ -142,10 +142,12 @@ challenge (and make its ticket redeemable) after the _next_ hop acknowledges —
 
 ## 4. Mixing (RFC-0006)
 
-Each node delays every forwarded packet independently by a uniform random delay in `[min_delay, min_delay + delay_range]` (defaults 0 ms / 200 ms),
-released from a monotonic-clock priority queue (stable FIFO on ties, bounded with backpressure). CSPRNG-generated, per-packet independent delays.
-Optional stronger distributions (exponential/Poisson à la Loopix) are permitted. Not defended: low-volume traffic windows, global passive adversaries,
-active dropping, side channels.
+Each node delays every forwarded packet independently, with CSPRNG-generated delays, in a buffer with backpressure (default capacity 20,000 packets).
+Two delay engines: **uniform**, a delay in `[min_delay, min_delay + delay_range)` (defaults 0 ms / 20 ms) released from a monotonic-clock priority
+queue (stable FIFO on ties); and **Poisson**, a truncated exponential delay (Loopix-style) on a virtual clock, every packet due within `max_delay`
+(defaults 20 ms, miss probability 0.01, mean about 4.1 ms), due packets released in random order, with an optional constant-privacy mode. The mixer
+library defaults to Poisson; `hoprd` selects uniform 0–20 ms. Not defended: low-volume traffic windows, global passive adversaries, active dropping,
+side channels.
 
 ## 5. Application, Session and Session-Start Layers
 
@@ -208,10 +210,11 @@ graph is the canonical topology store.
 
 Two modes: **immediate-neighbour** ping/pong (0-hop, nonce-based, carries one SURB) and **loopback path probes** (sender = receiver over `n`
 intermediate hops, `1 ≤ n ≤ 3`, where the upper bound is RFC-0004's hop limit rather than a probing constant; `n` SHOULD vary across probes — the
-reference prober rotates deterministically over the hop counts `{2, 3}`, randomising only which candidate path of a given length it probes; **carries
-no SURB**, since the path already terminates at the originating node; payload indistinguishable from cover traffic). Probe results continuously score
+reference prober draws loops of 2 and 3 hops and offers them by urgency tier: SURB anomaly, unmeasured interior edge, then measured; **carries no
+SURB**, since the path already terminates at the originating node; payload indistinguishable from cover traffic). Probe results continuously score
 edges. Beyond probes, completed **SURB round trips** on production traffic credit every edge across both legs, contributing a peak-relative,
-trend-discounted delivery signal that combines with the probe rate by pessimistic minimum (RFC-0010 §4.2.5).
+trend-discounted delivery signal that replaces the loopback rate where traffic crossed the edge, or the larger of the two while the edge's loopbacks
+return (RFC-0010 §4.2.5).
 
 The loopback **path-telemetry payload** is 8-byte probe ID + 40-byte path identifier + 16-byte timestamp, in that wire order. The path identifier is
 five 8-byte little-endian slots: slot 0 the originator, each subsequent non-zero slot the next relay in traversal order, the final non-zero slot the
@@ -247,17 +250,22 @@ Two reader's notes, neither of them RFC text:
 
 ### 6.3 Path-finding (RFC-0014)
 
-Per-stream link score = probe success rate × step-function latency score (≤75 ms → 1.0; ≤125 → 0.7; ≤200 → 0.3; >200 → 0.15; no data → 0.05), over an
-EMA of latency (window `N = 3`) and of probe success rate (window `N = 5`). The intermediate stream's probe rate is the pessimistic minimum of the
-loopback-probe rate and the SURB delivery rate (§6.2). The two streams combine **conditionally, not by unconditional averaging**: `(imm + inter) / 2`
-only when **both are present**, otherwise whichever single stream is present; an edge with no observations at all yields no score (unusable). Path
-value = product of edge costs; an intermediate edge is admitted only if its channel balance can fund the tickets the relay must still issue
-(`balance ≥ remaining_hops × ticket_face_value × 2`), and a measured-dead edge is floored to `1e-9` rather than pruned so it keeps being probed.
-Candidate generation enumerates simple paths of exactly `hops+1` edges (with a phase-2 fallback that appends a channel-less final hop), caps
-`max_paths = 50`, prunes the pool for consistency and first-relayer diversity above an anonymity floor (default 8), validates against on-chain state
-(open channels on every non-final edge, no duplicate nodes), then samples **weighted-random** by a composite weight
-(`path_value × latency_factor × capacity_factor`); return paths are drawn independently with weight tempering (`0.5`) and an exploration fraction
-(`0.1`). Cached 10 s TTL, background refresh 5 s. Constants: `edge_penalty = 0.5` for unprobed edges, `min_ack_rate = 0.1`.
+Per-stream link score = rate × latency score, with the continuous curve `latency_score(ms) = 100 / (100 + ms)` (1.0 at 0 ms, 0.5 at 100 ms) and a
+multiplier of 0.5 when a stream has delivery evidence but no latency. Immediate stream: probe success EMA (`N = 5`) × score of the latency EMA
+(`N = 3`). Intermediate stream: the SURB delivery rate where traffic crossed the edge, else the loopback success EMA, or the larger of the two while
+the edge's loopbacks return (§6.2), × score of the minimum of the last 5 attributed latency samples (the minimum strips mixing delays; falls back to
+the immediate latency). The two streams combine **conditionally, not by unconditional averaging**: `(imm + inter) / 2` only when **both are present**,
+otherwise whichever single stream is present; an edge with no observations at all yields no score (unusable); a **starved** relay (every SURB and
+loopback witness reads zero) scores 0 and is left out of routing. Path value = product of edge costs; a non-final edge is admitted only if its channel
+balance can fund the tickets still to be issued (`balance ≥ remaining_hops × ticket_face_value`), the local node's hop is scaled by its
+acknowledgement rate, edges into a relay are scaled by its health, and a measured-dead edge is floored to `1e-9` rather than pruned so it keeps being
+probed. Candidate generation enumerates simple paths of exactly `hops+1` edges by score-weighted DFS, spread evenly over first relays (with a phase-2
+fallback that appends a channel-less final hop), caps `max_paths = 50`, prunes the pool to the anonymity floor (default 8) preferring measured,
+low-latency paths with distinct first relays and no relay in more than a third of the later positions, validates against on-chain state (open channels
+on every non-final edge, no duplicate nodes), then samples **weighted-random** by a composite weight (`path_value × latency_factor × capacity_factor`)
+tempered by `^0.5`. Forward and return draws both explore uniformly in 10 % of draws over the plausible candidates (≥ 0.1 × the best weight); forward
+draws never take an implausible one; all draws use a CSPRNG. Cached 10 s TTL, background refresh 5 s, an entry with no route left is dropped.
+Constants: `edge_penalty = 0.5` for unprobed edges, `min_ack_rate = 0.1`.
 
 Output `ResolvedTransportRouting = { forward ValidatedPath, return
 ValidatedPaths (for SURBs), HoprPseudonym }`.
