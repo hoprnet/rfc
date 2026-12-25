@@ -5,8 +5,8 @@
 - **Status:** Finalised
 - **Author(s):** Tibor Csóka (@Teebor-Choka)
 - **Created:** 2026-06-05
-- **Updated:** 2026-09-14
-- **Version:** v1.1.0 (Finalised)
+- **Updated:** 2026-12-25
+- **Version:** v1.2.0 (Finalised)
 - **Supersedes:** none
 - **Related Links:** [RFC-0002](../RFC-0002-mixnet-keywords/0002-mixnet-keywords.md),
   [RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md), [RFC-0005](../RFC-0005-proof-of-relay/0005-proof-of-relay.md),
@@ -89,33 +89,64 @@ Each directed edge `(u → v)` in the graph stores an observation record with up
 - **Intermediate observations** (from loopback path probes, RFC-0010 §4.2.1.2): attributed latency for the `u → v` segment within a longer path, the
   on-chain channel balance available to fund tickets, and a real-traffic delivery signal derived from completed SURB round trips (RFC-0010 §4.2).
 
-Each measurement stream maintains an exponential moving average (EMA) of observed latency (window depth `N = 3`) and an EMA of probe success rate
-(window depth `N = 5`). In the reference implementation these window depths are fixed constants.
+Each measurement stream keeps an exponential moving average (EMA) of probe success (window depth `N = 5`). The immediate stream keeps an EMA of its
+latency samples (window depth `N = 3`). The intermediate stream instead keeps the latency samples attributed to the edge in a sliding window of the
+last `intermediate_latency_window` samples (default `5`, at most `32`) and uses their minimum (§4.2). In the reference implementation the EMA depths
+are fixed constants.
+
+The intermediate stream also records whether the relay at the end of the edge delivers (RFC-0010 §4.2.5):
+
+- the SURB delivery rate, read relative to the edge's own decaying peak and discounted by its recent trend; and
+- the share of loopback probes over the edge that returned within the loopback window (default 60 s).
+
+The relay is **starved** when this evidence reads exactly zero: every witness present says nothing came back. Once at least `min_loopbacks_for_rate`
+loopbacks (default `3`) crossed the edge in the window, the loopback witness counts as positive only if at least `min_loopback_return_rate` of them
+(default `0.1`) returned; below that count, one returned loopback is enough.
 
 ### 4.2 Edge score
 
 The edge score for a directed edge `(u → v)` is derived from the probe observation record as follows.
 
-**Link score** — for each measurement stream (immediate or intermediate), the link score is:
+**Latency score** — a latency `ms` in milliseconds maps to a multiplier in `(0, 1]` by a continuous, strictly decreasing curve:
 
 ```text
-link_score = probe_success_rate × latency_score(avg_latency)
+latency_score(ms) = half_score_ms / (half_score_ms + ms)
 ```
 
-where `latency_score` is a step function:
+with `half_score_ms = 100` by default, so `latency_score` is `1.0` at 0 ms, `0.5` at 100 ms and `0.2` at 400 ms. When a stream has delivery evidence
+but no latency to score, the multiplier is `unmeasured_latency_score` (default `0.5`, the score of a 100 ms link), so at an equal rate any link
+measured faster than 100 ms outranks one whose latency is unknown. The form `half_score_ms / (half_score_ms + ms)` is used rather than
+`1 / (1 + ms / half_score_ms)`, which overflows to `0` for a very small `half_score_ms`.
 
-| Average latency | Latency score |
-| --------------- | ------------- |
-| ≤ 75 ms         | 1.00          |
-| 76 – 125 ms     | 0.70          |
-| 126 – 200 ms    | 0.30          |
-| > 200 ms        | 0.15          |
-| no data         | 0.05          |
+**Immediate link score**:
+
+```text
+imm_score = probe_success_rate × latency_score(latency EMA)
+```
+
+It is absent until the immediate stream has recorded a probe outcome. While the relay at the end of the edge is starved (§4.1), `imm_score = 0`: a
+neighbour that answers pings but drops what it should relay must not keep a good score.
+
+**Intermediate link score**:
+
+```text
+inter_score = delivery_rate × latency_score(latency)
+```
+
+- `delivery_rate` is the SURB delivery rate when SURB traffic crossed the edge in the window, else the loopback probe success EMA. While the edge's
+  own loopbacks keep returning, the larger of the two is used instead, because SURBs that are minted but not yet spent read the same as lost ones.
+  This exception ends when the run of loopbacks lost since the last returned one has a probability below `0.05` at the edge's return rate, or when the
+  SURB rate has collapsed and no loopback has returned since.
+- `latency` is the minimum of the sliding window of attributed latency samples (§4.1). The minimum strips the random mixing delays that relays add
+  (RFC-0006), which only ever lengthen a sample. When the window is empty, the immediate stream's latency EMA is used, and when that is absent too,
+  the `unmeasured_latency_score` multiplier applies.
+- `inter_score` is absent until there is a `delivery_rate`.
 
 **Combined edge score** — the edge score combines the two measurement streams:
 
 ```text
 edge_score =
+  0                                if the relay is starved (§4.1)
   (imm_score + inter_score) / 2   if both streams are present
   inter_score                      if only intermediate is present
   imm_score                        if only immediate is present
@@ -123,7 +154,12 @@ edge_score =
 ```
 
 An edge with no observations at all yields no score and MUST be treated as unusable. A stream counts as present only when it carries at least one
-probe or delivery observation; recording channel balance or connectivity alone does not make a stream contribute to the score.
+probe or delivery observation; recording channel balance or connectivity alone does not make a stream contribute to the score. A starved relay scores
+`0` outright, so a healthy ping on the immediate stream cannot average it up to one half.
+
+The curve parameters `half_score_ms`, `unmeasured_latency_score` and `intermediate_latency_window` are configuration of the channel graph (§4.7).
+`half_score_ms` MUST be finite and greater than `0`, `unmeasured_latency_score` MUST be in `[0, 1]`, and `intermediate_latency_window` MUST be in
+`1..=32`.
 
 ### 4.3 Path-value function
 
@@ -147,29 +183,41 @@ unknown. It lets the funding check below express channel capacity in units of th
 
 The admission and cost rules applied by the variants are:
 
-1. **Last-edge connectivity**: connectivity gating differs by variant. For `returning`, the last edge MUST NOT be observed as disconnected — an edge
-   whose connectivity is observed to be `false` is pruned, while an edge of unknown connectivity is admitted. For `forward`, the last edge is never
-   pruned on connectivity grounds: it is scored from the intermediate channel balance if one is present, else from immediate connectivity, and
-   otherwise falls through to the unprobed-edge penalty (rule 4). This reflects that a forward path's final hop to a pure end-user need carry neither
-   an open channel nor a probe.
+1. **Last-edge connectivity**: connectivity gating differs by variant. For `returning`, the last edge (relay → local node) MUST carry an immediate
+   stream and MUST NOT be observed as disconnected — an edge without an immediate stream, or whose connectivity is observed to be `false`, is pruned,
+   while an immediate stream of unknown connectivity is admitted. It is scored by `imm_score`. For `forward`, the last edge is never pruned on
+   connectivity grounds: it is scored from the intermediate channel balance if one is present, else from immediate connectivity, and otherwise falls
+   through to the unprobed-edge penalty (rule 4). This reflects that a forward path's final hop to a pure end-user need carry neither an open channel
+   nor a probe.
 
 2. **Intermediate-edge funding**: every edge that is not the last MUST be backed by a channel whose on-chain balance can fund the tickets the relay
-   will still have to issue. Concretely, the edge is admitted only when `balance ≥ remaining_hops × ticket_face_value × MIN_BALANCE_HEADROOM`, where
-   `MIN_BALANCE_HEADROOM = 2`. A channel that is open but drained (`balance = 0`) fails this test and is pruned; when `ticket_face_value` is zero
-   (free relaying) an open channel of any positive balance suffices. This funding gate replaces the earlier positive-capacity check, expressing
-   capacity in units of the tickets a hop must actually pay.
+   will still have to issue. Concretely, the edge is admitted only when `balance ≥ remaining_hops × ticket_face_value`, where `remaining_hops` is the
+   number of edges after it. This is the bare requirement with no safety margin; any margin above it is the funding strategy's concern. A channel that
+   is open but drained (`balance = 0`) fails this test and is pruned, as does an edge with no known balance. When `ticket_face_value` is zero (free
+   relaying) any known balance, zero included, suffices, because a zero-value ticket still needs a channel to be issued on. An admitted edge is scored
+   by `inter_score`, or the `edge_penalty` when that is absent.
 
-3. **Minimum acknowledgement rate**: an edge whose immediate-probe acknowledgement rate is below `min_ack_rate` receives a non-positive cost and is
-   pruned; an edge with no acknowledgement observation is charged the `edge_penalty` instead. The `min_ack_rate` parameter MUST be in `[0, 1]`.
+3. **Acknowledgement rate**: applied to the local node's own hop: the first edge of `forward` and `forward_without_self_loopback`, the last edge of
+   `returning`, and the single edge of a direct (`length = 1`) forward path. An edge whose acknowledgement rate is below `min_ack_rate` receives a
+   non-positive cost and is pruned; an edge at or above it has its cost multiplied by the acknowledgement rate; an edge with no acknowledgement
+   observation has its cost multiplied by `edge_penalty`. The `min_ack_rate` parameter MUST be in `[0, 1]`.
 
 4. **Unprobed-edge penalty**: an edge that lacks probe observations is assigned a cost of `edge_penalty` (default `0.5`) rather than `0`. This allows
-   unprobed edges to be selected but makes them less likely than well-observed edges. The `edge_penalty` parameter MUST be in `(0, 1]`.
+   unprobed edges to be selected but makes them less likely than well-observed edges. The `edge_penalty` parameter MUST be in `[0, 1]`; a value of `0`
+   is raised to the floor of rule 5.
 
-5. **Measured-dead floor**: an edge whose combined score is measured to be exactly `0` is floored to `MEASURED_DEAD_FLOOR = 1e-9` rather than pruned.
-   This keeps a demonstrably-dead edge in the candidate space with negligible selection probability so that the probing subsystem continues to observe
-   it and can detect recovery (RFC-0010 §4.2.3); pruning it outright would stop it from ever being probed again.
+5. **Measured-dead floor**: an edge whose score is measured to be exactly `0`, and an edge charged an `edge_penalty` of `0`, is floored to
+   `MEASURED_DEAD_FLOOR = 1e-9` rather than pruned. This keeps a demonstrably-dead edge in the candidate space with negligible selection probability
+   so that the probing subsystem continues to observe it and can detect recovery (RFC-0010 §4.2.3); pruning it outright would stop it from ever being
+   probed again. Routing traversal additionally leaves out every edge whose relay is starved (§4.1, §4.4), while probe traversal still walks it.
 
-6. **Path value accumulation**: the path value is the product of all per-edge costs along the path:
+6. **Relay health**: an implementation MAY keep a health value in `[0, 1]` for each relay, judged from its own local evidence. Every edge that leads
+   into a relay — every edge but the last for `forward` and `returning`, and every edge for `forward_without_self_loopback` — has its cost multiplied
+   by the health of the node it leads to. A health of `0` rejects the edge. A relay with no health value has not been judged and its edges are not
+   scaled. The reference implementation derives health from SURB reply races (which relay's replies come home late) and publishes a relay it has
+   judged dead at health `0`, then at `10⁻⁶` while it is on probation; the judging mechanism is not specified here.
+
+7. **Path value accumulation**: the path value is the product of all per-edge costs along the path:
 
 ```text
 path_value = ∏ edge_cost(e)   for each edge e in path
@@ -177,18 +225,33 @@ path_value = ∏ edge_cost(e)   for each edge e in path
 
 Because all costs are in `(0, 1]`, the path value decreases monotonically with path length and with the number of low-quality edges.
 
-The first edge of a forward or return path (the local node's outgoing hop) MUST satisfy both the connectivity and funding conditions, and is scored by
-the averaged combined edge score of §4.2 rather than by a single measurement stream.
+The first edge of a forward path (the local node's outgoing hop, in `forward` and `forward_without_self_loopback`) MUST carry an immediate stream that
+is not observed as disconnected and MUST pass the funding condition of rule 2. It is scored by the combined edge score of §4.2 rather than by a single
+measurement stream. The first edge of a return path (destination → relay) is an ordinary funded edge under rule 2.
 
 ### 4.4 Candidate generation
 
 The path selector enumerates simple paths through the channel graph using bounded depth-first search (DFS). The algorithm tracks a visited-node set to
 prevent cycles; all returned paths are acyclic (no node is visited twice).
 
+At each node the DFS visits the outgoing edges in a random order. For routing, the order is a weighted random permutation without replacement [03]
+with weight `max(s × h, 10⁻³)²`, where `s` is the edge score of §4.2 (or `edge_penalty` without one) and `h` is the relay health of §4.3 rule 6 (or
+`1`). Better edges are thus explored first, so a capped search finds good paths sooner, while every edge keeps a chance. Routing traversal skips every
+edge whose relay is starved (§4.1). Probe traversal (RFC-0010) uses a uniform random order and still walks starved edges, because a returning probe is
+the only way such an edge can be seen to recover.
+
 The hop bound is `MAX_INTERMEDIATE_HOPS`, which limits the maximum path length to `MAX_INTERMEDIATE_HOPS + 1` directed edges. This limit is enforced
 by the path identifier encoding, which reserves space for exactly five node slots.
 
 Candidate enumeration is capped at `max_paths` (default `50`) paths per query to bound the cost of the DFS.
+
+**Spread over first relays**: a single capped DFS returns the whole subtree of one first relay before it reaches the next, so a pool of 50 can name
+only one or two first relays. For paths of two or more edges the selector therefore first enumerates the admissible first edges, then searches each
+first relay's continuations separately for an even share `⌈max_paths / first_relays⌉`, continuing the path value from the value after the first edge
+so that every path costs exactly what one traversal would make it cost. The shares are interleaved, so a pool cut short at `max_paths` keeps every
+first relay. A continuation that has no positive value or runs back through the source does not count towards the share; while too few usable
+continuations are found, the search for that relay is repeated with a doubled limit, at most four times in total. Phase 1 (§4.4.1) and return-path
+generation (§4.4.2) both use this spread search.
 
 #### 4.4.1 Two-phase forward candidate generation
 
@@ -216,8 +279,13 @@ Phase 2 allows that final hop to be appended with a neutral cost of `1.0`.
 
 Before accepting a Phase-2 candidate, the selector MUST:
 
-- discard any path where `dest` already appears as an intermediate node, as appending it would produce a node duplicate; and
+- discard any path where `dest` already appears as an intermediate node, as appending it would produce a node duplicate;
+- discard any path whose appended final edge `(relay → dest)` is in the graph with a score of exactly `0`, which includes a starved one: that edge is
+  measured dead, not missing; and
 - discard any path already found in Phase 1 (matched by path content).
+
+Phase 2 computes the cost of each edge against the length of the finished path (`hops + 1`), so the first edge's funding check covers the ticket for
+the appended hop as well.
 
 The remaining Phase-2 slots are filled up to `max_paths − |Phase 1 results|`.
 
@@ -231,20 +299,26 @@ When the source of a path query is a remote node (a return path), candidate gene
 After candidate generation, the selector prunes the pool for consistency and relay diversity before it is handed to validation and weighting. Pruning
 is governed by an anonymity floor `min_paths_anonymity_floor` (default `8`); setting the floor to `0` disables pruning.
 
-When the pool is larger than the floor, the selector:
+When the pool is larger than the floor, the selector keeps exactly `min_paths_anonymity_floor` candidates. It:
 
 1. prefers fully-measured candidates — those whose edges all carry latency observations (and, for multi-hop paths, channel balance) — over
-   partially-observed ones;
-2. orders the survivors by ascending total path latency; and
-3. fills the retained set so that distinct first relayers are represented before a second candidate through any already-seen first relayer is
-   admitted.
+   partially-observed ones, and fills any remaining places with partially-observed candidates in their enumeration order;
+2. orders the fully-measured candidates by ascending total path latency; and
+3. takes from them in four passes, each in latency order: first one candidate per not-yet-represented first relay whose later relays are all under the
+   cap below; then any candidate under the cap; then, over the cap, candidates with a not-yet-represented first relay; then the best of the rest.
 
-This bounds the pool to a diverse, well-measured set rather than many near-duplicate routes sharing a first hop.
+The cap bounds how often one relay may appear past the first position: in at most `⌈n / 3⌉` of the `n` fully-measured candidates retained, counting
+all later positions together. Without it the best path from each first relay often runs through the same second relay, and the death of that one relay
+takes out the whole forward direction.
+
+This bounds the pool to a diverse, well-measured set rather than many near-duplicate routes sharing a first or middle hop.
 
 During traversal the selector folds per-path quality aggregates alongside the path value: total path latency, the minimum per-edge probe success rate,
-the minimum per-edge acknowledgement rate, and a fundable-ticket floor (the minimum over edges of `balance / ticket_face_value`, treated as unknown
-when the ticket price is zero so that free-relaying queries fall back to a neutral capacity factor in §4.5). These aggregates feed the consistency
-pruning above and the composite selection weight (§4.5).
+the minimum per-edge acknowledgement rate, and a fundable-ticket floor (the minimum over edges of `balance / ticket_face_value`). The floor is unknown
+while the ticket price is unknown. When the ticket price is zero, every edge counts as funding zero tickets, so every multi-hop path gets the same
+minimum capacity factor in §4.5 and the factor does not change their relative weights. Total path latency adds each edge's latency, from its immediate
+stream or else its intermediate stream, and is unknown as soon as one edge has neither. These aggregates feed the consistency pruning above and the
+composite selection weight (§4.5).
 
 ### 4.5 Weighted random selection
 
@@ -261,7 +335,8 @@ weight = path_value × latency_factor × capacity_factor
   better-funded paths (`capacity_reference` default `10,000,000`), neutral (`1.0`) when the fundable-ticket floor is unknown and forced to `1.0` for
   zero-hop paths.
 
-Path selection draws one path by probability proportional to weight. The selection algorithm is:
+The collection stores each candidate's **tempered** weight, `weight^return_path_weight_temper` (default exponent `0.5`, MUST be in `(0, 1]`), for
+forward and return paths alike (§4.5.1). Path selection draws one path by probability proportional to the stored weight. The selection algorithm is:
 
 1. Compute `W = Σ weight_i` for all entries with `weight_i > 0`.
 2. If `W ≤ 0`, return an error — no selectable path exists.
@@ -271,25 +346,33 @@ Path selection draws one path by probability proportional to weight. The selecti
 
 A floating-point edge case (when `r` rounds to exactly `W`): return the last entry with a positive weight.
 
-This scheme ensures that a path with twice the composite weight of another is selected with twice the probability, while all paths with positive
-weight retain a non-zero selection chance. Paths with zero or negative weight MUST NOT be inserted into the collection.
+This scheme ensures that a path with twice the stored weight of another is selected with twice the probability, while all paths with positive weight
+retain a non-zero selection chance. Paths with zero or negative weight MUST NOT be inserted into the collection.
 
-**Random source**: the forward-path draw (step 3) uses a fast thread-local pseudo-random generator, whereas return-path selection (§4.5.1) draws from
-a cryptographically-secure generator. The asymmetry is deliberate — return paths become SURBs observable by the destination and receive the stronger
-source (see §7).
+**Random source**: every draw, forward and return, including the exploration decisions of §4.5.1, MUST use a cryptographically-secure random number
+generator, because path selection is privacy-relevant.
 
-#### 4.5.1 Return-path selection
+#### 4.5.1 Tempering, exploration and plausibility
 
-Return paths are drawn independently from the forward path and use two additional controls to keep reverse-channel relays diverse and continuously
-measured:
+Forward and return draws use the same controls to keep relays diverse and continuously measured. The configuration names `return_path_weight_temper`
+and `return_path_exploration` are kept for compatibility, although both apply to forward draws as well.
 
-- **Tempering**: before drawing, each candidate weight is raised to the power `return_path_weight_temper` (default `0.5`, MUST be in `(0, 1]`).
-  Tempering flattens the weight distribution so that lower-weight return paths are drawn more often than strict proportional sampling would allow,
-  widening the reverse-path anonymity set.
-- **Exploration**: a fraction `return_path_exploration` (default `0.1`) of draws are made uniformly at random over the candidate pool instead of by
-  weight, so that unfavoured return paths continue to receive traffic and remain measured.
+- **Tempering**: raising each weight to the power `return_path_weight_temper` flattens the distribution without changing the order of the candidates,
+  so lower-weight paths are drawn more often than strict proportional sampling would allow. This bounds how much of a session rides on one relay. With
+  weights `(0.4, 0.3, 0.2, 0.1)` and exponent `0.5`, the busiest relay's share falls from 40 % to 33 %.
+- **Plausibility**: a candidate is **plausible** when its tempered weight is at least `0.1` times the best candidate's. A relay on probation or an
+  edge measured dead (§4.3) makes a candidate implausible.
+- **Exploration**: a fraction `return_path_exploration` (default `0.1`, MUST be in `[0, 1]`) of draws ignore the weights and pick uniformly among the
+  plausible candidates, so that unfavoured paths keep receiving traffic and remain measured. `0` disables exploration.
 
-Each requested return path is drawn independently; a relay MAY recur across the drawn set.
+**Forward draws** never take an implausible candidate: an ordinary forward draw sets the weights of implausible candidates to `0` before drawing, and
+an exploring forward draw that lands on one is redrawn among the plausible ones. A forward packet through a dead or probationary relay is simply lost,
+and it measures nothing. When the forward path starts at the local node, the reference implementation additionally removes candidates through a relay
+it has judged to fail towards that Exit, unless that leaves no plausible candidate.
+
+**Return draws** keep implausible candidates at their tempered weight in ordinary draws, because a reply through a relay on probation is what can
+revive it. An exploring return draw may take an implausible candidate at most once per second per node; otherwise it is redrawn among the plausible
+ones. The reference implementation draws each requested return path independently, so a relay MAY recur across the drawn set.
 
 ### 4.6 Path validation
 
@@ -322,9 +405,25 @@ chain-address and packet-key forms.
 | `min_ack_rate`               | 0.1        | Minimum acknowledgement rate for edge admission                                                 |
 | `latency_halflife`           | 100 ms     | Half-life of the latency weighting factor (§4.5)                                                |
 | `capacity_reference`         | 10,000,000 | Reference fundable-ticket count for the capacity factor (§4.5)                                  |
-| `return_path_weight_temper`  | 0.5        | Tempering exponent for return-path selection (§4.5.1)                                           |
-| `return_path_exploration`    | 0.1        | Fraction of uniform-random return-path draws (§4.5.1)                                           |
+| `return_path_weight_temper`  | 0.5        | Tempering exponent for forward and return draws (§4.5.1)                                        |
+| `return_path_exploration`    | 0.1        | Fraction of uniform-random forward and return draws (§4.5.1)                                    |
 | `max_plausible_loopback_rtt` | 30 s       | Upper bound on a plausible loopback round-trip, used to reject implausible latency attributions |
+| `min_loopbacks_for_rate`     | 3          | Loopbacks in the window from which the return rate judges a relay (§4.1)                        |
+| `min_loopback_return_rate`   | 0.1        | Return rate below which a relay with enough loopbacks is starved (§4.1)                         |
+
+`refresh_period` MUST be at least 1 s and shorter than `cache_ttl`, and `max_cached_paths` MUST be at least 1.
+
+**Channel graph parameters** (configuration of the graph that the planner reads; SHOULD match implementation defaults):
+
+| Parameter                     | Default | Description                                                                         |
+| ----------------------------- | ------- | ----------------------------------------------------------------------------------- |
+| `half_score_ms`               | 100     | Latency in milliseconds at which the latency score of §4.2 is `0.5`                 |
+| `unmeasured_latency_score`    | 0.5     | Latency multiplier for a stream with delivery evidence but no latency (§4.2)        |
+| `intermediate_latency_window` | 5       | Samples in the intermediate stream's sliding-minimum latency window (§4.1, §4.2)    |
+| `loopback_window`             | 60 s    | How long loopback outcomes over an edge are counted (§4.1); between 12 s and 1 hour |
+
+The graph also takes `edge_penalty`, `min_ack_rate`, `max_plausible_loopback_rtt` and the starvation parameters `min_loopbacks_for_rate` and
+`min_loopback_return_rate` from the planner configuration above, so that probing and routing judge edges alike.
 
 **Cache miss behaviour**: when a routing request is not satisfied from cache, the planner MUST invoke the selector, validate all candidates, and
 insert the resulting `WeightedCollection` before returning a selected path. Subsequent calls for the same key MUST be served from cache until the TTL
@@ -335,10 +434,15 @@ validated on every invocation.
 
 **Background refresh**: the path planner SHOULD run a background task that periodically iterates all live cache keys and re-inserts a fresh
 `WeightedCollection` for each key where the selector succeeds. This proactive sweep ensures that traffic bursts are served from cache rather than
-triggering concurrent cache misses.
+triggering concurrent cache misses. The reference implementation also runs a sweep at once whenever relay health (§4.3) changes.
 
-The background task MUST NOT block request handling. A key whose refresh attempt fails (selector returns no candidates or no candidates validate) MUST
-be left with its current (possibly stale) cache entry until the TTL expires naturally.
+The background task MUST NOT block request handling. A key whose refresh finds no route (the selector returns no candidates or no candidate validates)
+MUST be removed from the cache, because serving the old entry would keep drawing paths through what made them fail, such as a dead relay. The next
+request for the key then fills it again. A refresh MUST NOT overwrite an entry that was replaced while the refresh was running.
+
+An implementation MAY also rebuild all entries for one source on demand, for example the return-path entries `(counterparty, local node, hops)` when
+the counterparty's replies stop arriving. Such an on-demand rebuild replaces an entry only when it finds a route and otherwise keeps the existing
+entry, because a live session draws its next return path from it.
 
 ### 4.8 Output
 
@@ -351,8 +455,8 @@ A successful path-planning operation produces a `ResolvedTransportRouting` compr
 - A **pseudonym** (`HoprPseudonym`) identifying the session, generated randomly if not supplied by the caller.
 
 Return paths use `RoutingOptions` from the forward request; they are sourced from `destination → local_node`, enumerated via return-path candidate
-generation (§4.4.2), and drawn via return-path selection (§4.5.1). Multiple return paths MAY be resolved concurrently; the number is bounded by the
-packet format constraint on SURB count (see [RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md)).
+generation (§4.4.2), and drawn as return draws (§4.5.1). Multiple return paths MAY be resolved concurrently; the number is bounded by the packet
+format constraint on SURB count (see [RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md)).
 
 ### 4.9 Worked example
 
@@ -380,9 +484,9 @@ Both validate. The `WeightedCollection` stores them with total weight `W = 0.72 
 - `r < 0.72` → path `A → R1 → D` selected (probability ≈ 63 %)
 - `0.72 ≤ r < 1.14` → path `A → R2 → D` selected (probability ≈ 37 %)
 
-The lower-value path via R2 is still selected with significant probability, ensuring relay diversity. For clarity this example treats the composite
-weight as equal to the path value; in the full model each weight is additionally scaled by the latency and capacity factors of §4.5, which does not
-change the qualitative behaviour.
+The lower-value path via R2 is still selected with significant probability, ensuring relay diversity. For clarity this example treats the stored
+weight as equal to the path value. In the full model each weight is additionally scaled by the latency and capacity factors of §4.5 and tempered
+(§4.5.1): with the default exponent `0.5` the stored weights are `√0.72 ≈ 0.85` and `√0.42 ≈ 0.65`, which moves the split to about 57 % and 43 %.
 
 ## 5. Design considerations
 
@@ -434,10 +538,9 @@ across the same source–destination pair will, over time, use different relay s
 load — a cache miss still runs selection and validation, and explicit-path and zero-hop requests bypass the cache — so a deployment exposed to
 untrusted callers SHOULD additionally impose request rate or concurrency limits.
 
-**Random source asymmetry**: forward-path selection draws from a fast non-cryptographic thread-local generator, while return-path selection draws from
-a cryptographically-secure generator (§4.5). Return paths are the more sensitive of the two because they are encoded into SURBs that the destination
-observes; the forward draw influences only which relays the local node itself selects and is not exposed to a remote observer. Deployments with a
-stronger threat model MAY route the forward draw through the cryptographic generator as well.
+**Random source**: all path draws use a cryptographically-secure generator (§4.5). Return paths are encoded into SURBs that the destination observes,
+and the sequence of forward paths is visible to relays that see several of a sender's packets, so a predictable generator would help an observer
+anticipate the next path in either direction.
 
 ## 8. Drawbacks
 
@@ -452,9 +555,9 @@ higher cache churn or a lower TTL.
 (§4.5), reducing the chance of selecting an underfunded channel. Node stake as an independent reputation term is still not modelled, so two
 adequately-funded edges of differing stake are treated alike.
 
-**Within-pool diversity only**: the selector enforces first-relayer diversity within a single candidate pool (§4.4.3), but does not track relay usage
-across successive requests. Repeated selections over time may still concentrate traffic on a relay that recurs across many pools; a cross-request
-diversity constraint remains future work (§9, §11).
+**Within-pool diversity only**: the selector spreads a candidate pool over first relays and caps how often one relay recurs in later positions (§4.4,
+§4.4.3), and tempering and exploration spread the draws (§4.5.1), but nothing tracks relay usage across successive requests. Repeated selections over
+time may still concentrate traffic on a relay that recurs across many pools; a cross-request diversity constraint remains future work (§9, §11).
 
 ## 9. Alternatives
 
@@ -492,13 +595,21 @@ None at this time.
 - **Bayesian edge scoring**: explore a Bayesian posterior model over edge reliability as an alternative to EMA-based scoring, to improve cold-start
   behaviour (few observations) and provide confidence intervals for path-value estimates.
 
-- **Reactive path repair**: investigate triggering immediate cache eviction and re-selection on detected relay failure, reducing the dependence on
-  background refresh for recovery from broken paths.
+- **Reactive path repair**: the reference implementation already rebuilds the cache when relay health changes (§4.7). Specify how relay health is
+  judged (§4.3 rule 6) so that other implementations can repair paths the same way.
 
 - **Path-selection telemetry**: export a metric (e.g., a histogram of chosen path values over time) to aid in tuning `edge_penalty` and
   `min_ack_rate`.
 
-## 12. References
+## 12. Update Log
+
+- v1.2.0 (2026-12-25): Follows hoprnet `d83aa28` with hopr-api 8.0.0 and hopr-network-graph 0.18.0. Continuous latency score with a 0.5 multiplier for
+  unmeasured latency, sliding-minimum intermediate latency, the intermediate delivery rate and starved relays (§4.1, §4.2). Funding without headroom,
+  acknowledgement-rate scaling and relay health (§4.3). Weighted DFS edge order, the first-relay spread and the later-position cap (§4.4). Tempering
+  and exploration for forward draws too, plausibility gating and a CSPRNG for all draws (§4.5). A refresh that finds no route drops the entry; new
+  channel graph parameters (§4.7).
+
+## 13. References
 
 [01] Bradner, S. (1997). [Key words for use in RFCs to Indicate Requirement Levels](https://www.ietf.org/rfc/rfc2119.txt). _IETF RFC 2119_.
 
