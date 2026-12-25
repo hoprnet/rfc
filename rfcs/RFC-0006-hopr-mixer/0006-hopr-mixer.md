@@ -77,7 +77,7 @@ engines specified in §4.3 and MUST apply exactly one engine to all packets of a
 | `capacity`         | both    | 20,000  | Maximum number of packets in the mixing buffer (§5.2)                                   |
 | `min_delay`        | uniform | 0 ms    | Lower bound of the delay interval                                                       |
 | `delay_range`      | uniform | 20 ms   | Width of the delay interval; the maximum delay is `min_delay + delay_range`             |
-| `max_delay`        | Poisson | 20 ms   | Hard upper bound on the delay of every packet; `0` disables mixing                      |
+| `max_delay`        | Poisson | 20 ms   | Bound on when every packet falls due (§4.3.3); `0` disables mixing                      |
 | `miss_probability` | Poisson | 0.01    | Shape of the truncated exponential delay, in the open interval `(0, 0.5)`               |
 | `target_occupancy` | Poisson | 0       | Buffer occupancy the Poisson engine aims for; `0` selects bounded-latency mode (§4.3.3) |
 
@@ -103,14 +103,17 @@ To generate a satisfactory random delay, the following conditions MUST be met by
 - MUST NOT leak information about delay values through timing side channels
 
 The two engines trade simplicity against anonymity. The uniform engine is a simple baseline that is easy to implement and analyse. The Poisson engine
-draws exponentially distributed delays, as in Loopix [02], whose memoryless release makes packet timings harder to link; it bounds every delay by
-truncating the distribution.
+draws exponentially distributed delays, as in Loopix [02], which makes packet timings harder to link. It truncates the distribution so that every
+packet falls due within `max_delay`; the truncated delays are therefore not memoryless.
 
 #### 4.3.2. Uniform engine
 
 The uniform engine draws each packet's delay uniformly from the half-open interval `[min_delay, min_delay + delay_range)`. The reference
 implementation draws whole milliseconds, so the largest delay it assigns is `min_delay + delay_range − 1 ms`. The release timestamp is
 `current_time + delay`, taken from a monotonic clock.
+
+The interval is empty when `delay_range` is zero, so `delay_range` MUST be greater than zero unless `min_delay` is zero too (§4.5.1). An
+implementation MUST reject `min_delay > 0` with `delay_range = 0` at configuration time; a fixed, non-zero delay is not supported.
 
 The uniform engine keeps packets in a mixing buffer where:
 
@@ -288,7 +291,7 @@ Both engines of this RFC are continuous mixing: every packet gets its own delay,
 
 - v1.1.0 (2026-12-25): Follows hoprnet `d83aa28`. The uniform engine's default `delay_range` is 20 ms (was 200 ms) and its interval is half-open.
   Added the Poisson engine (§4.3.3), the default of the reference mixer library; `hoprd` selects the uniform engine. Added the `capacity` parameter
-  (20,000) and the reference full-buffer behaviour.
+  (20,000) and the reference full-buffer behaviour. A zero `delay_range` with a non-zero `min_delay` is invalid (it used to mean a fixed delay).
 - v1.0.1 (2026-06-19): Corrected spelling to use British English.
 
 ## 12. References

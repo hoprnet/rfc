@@ -270,8 +270,8 @@ the known latencies of the remaining edges from the total observed round-trip ti
 - **Lost probe**: when a loopback probe times out, every edge of the loop except the closing one records a failure, because the relay that dropped it
   cannot be identified.
 
-The per-edge latency samples feed the sliding-minimum estimator of [RFC-0014](../RFC-0014-path-finding/0014-path-finding.md) §4.1, which strips the
-positive mixing delays the relays add.
+The per-edge latency samples feed the sliding-minimum estimator of [RFC-0014](../RFC-0014-path-finding/0014-path-finding.md) §4.1, which reduces the
+influence of the positive mixing delays the relays add.
 
 ##### 4.2.1.4 Probe scheduling and prioritisation
 
@@ -288,17 +288,21 @@ decisions.
 The reference implementation (`hopr-ct-full-network` 0.17.0) generates probes only when the transport pulls the next one, and keeps two independent
 streams that are merged fairly:
 
-- **Immediate-neighbour probes**: a peer is probed on every pull until it has `stable_samples` probe outcomes (default `5`) since its last disconnect.
-  Such peers come first, in random order, then measured peers whose probe success rate or acknowledgement rate fell below its threshold (defaults
-  `0.5` and `0.5`), largest total shortfall first, then peers whose last probe is older than `neighbor_recheck_age` (default 300 s), oldest first. A
-  measured, healthy, connected peer is otherwise left alone, except that on each pull one such peer is drawn again at random with probability
-  `readd_probability` (default `0.01`). With `probe_connected_only`, a peer observed to be disconnected is skipped.
+- **Immediate-neighbour probes**: each pull selects one peer. A peer is selected on every pull until it has `stable_samples` probe outcomes (default
+  `5`) since its last disconnect. Such peers come first, in random order, then measured peers whose probe success rate or acknowledgement rate fell
+  below its threshold (defaults `0.5` and `0.5`), largest total shortfall first, then peers whose last probe is older than `neighbor_recheck_age`
+  (default 300 s), oldest first. A measured, healthy, connected peer is otherwise left alone, except that on each pull one such peer is drawn again at
+  random with probability `readd_probability` (default `0.01`). With `probe_connected_only`, a peer observed to be disconnected is skipped.
 - **Loopback probes**: each pass over the candidate loops orders them in three tiers: loops crossing an edge whose SURB delivery collapsed or is
   severely degraded (§4.2.5), then loops with an interior edge that has no latency yet, then measured loops. Within the last two tiers,
   `best_path_share` of the probes (default `0.9`) go to the paths that path-finding values most, up to `best_set_size` paths (default `100`) across
-  both tiers, and the rest explore the remaining candidates, interleaved so that every prefix of the pass keeps that share. A loop that path-finding
-  values at zero, such as one through a starved relay, keeps a floor weight of `0.05` so that it is still probed and can recover. A loop whose every
-  edge carries healthy SURB evidence is skipped, and loops offered in the previous pass are moved back in the next one.
+  both tiers, and the rest explore the remaining candidates. The two sets are interleaved: at position `p` of the pass (counting from 1) the next
+  exploration candidate is taken when fewer than `(1 − best_path_share) · p` exploration candidates precede it, and a best-set candidate otherwise.
+  While both sets last, every prefix of `p` candidates thus holds `⌈(1 − best_path_share) · p⌉` exploration candidates. With the default share the
+  pass starts with one exploration candidate, then nine best-set candidates, and repeats. Either set fills the rest of the pass once the other is
+  exhausted. A loop that path-finding values at zero, such as one through a starved relay, keeps a floor weight of `0.05` so that it is still probed
+  and can recover. A loop whose every edge carries healthy SURB evidence is skipped, and loops offered in the previous pass are moved back in the next
+  one.
 
 An idle stream re-reads the graph after `recheck_interval` (default 30 s) or when it is woken explicitly. The staleness and score requirements above
 are met by the stale-peer recheck and the degraded-peer and anomaly tiers.
@@ -388,9 +392,9 @@ The reference implementation records SURB round trips as follows:
 - **Combination**: where SURB traffic crossed the edge in the window, its delivery rate replaces the loopback-probe success rate, because traffic
   reacts at data rates while probes run on an interval. While the edge's own loopbacks keep returning, the larger of the two rates is used instead:
   SURBs that the counterparty has not spent yet read the same as lost ones, and a relay cannot tell a probe from a reply. The rate is a soft discount
-  on the edge score (§4.2.2). Only when every witness reads exactly zero (no SURB came back and no loopback returned) is the relay treated as starved
-  and left out of routing, while probing continues to reach it, consistent with §4.2.3. The exact rules are in
-  [RFC-0014](../RFC-0014-path-finding/0014-path-finding.md) §4.1 and §4.2.
+  on the edge score (§4.2.2). Only when every witness reads exactly zero (no SURB came back, and no loopback returned or, once enough loopbacks
+  crossed the edge, their return share stayed below `min_loopback_return_rate`) is the relay treated as starved and left out of routing, while probing
+  continues to reach it, consistent with §4.2.3. The exact rules are in [RFC-0014](../RFC-0014-path-finding/0014-path-finding.md) §4.1 and §4.2.
 
 The consumption of this signal by path selection is specified in [RFC-0014](../RFC-0014-path-finding/0014-path-finding.md) §4.2.
 
@@ -497,9 +501,12 @@ Probe messages are carried as application data ([RFC-0011](../RFC-0011-applicati
 
 - Neighbour probes (Ping and Pong) use the reserved probing tag `0`. A loopback path-telemetry message received under this tag is ignored.
 - Each loopback probe uses its own tag, which the probing node allocates from a range outside the reserved tags that it keeps for its own loopback
-  traffic, and releases when the probe returns or expires. The reference implementation recognises a returned loopback probe by this tag and records
-  the telemetry it stored when it sent the probe, so the returned payload is not trusted: a packet that reaches the originator under a tag it
-  allocated for a pending loopback probe is taken as that probe's return (§4.2.1.2).
+  traffic, and releases when the probe returns or expires. Because a loopback probe is addressed to the probing node itself, only that node interprets
+  the tag, and no other node needs to agree on the range. The range MUST lie above the reserved tags `0x0`–`0xf` and MUST NOT overlap tags the node
+  uses for other traffic addressed to itself. The reference implementation (hoprnet `transport/tag-allocator`) allocates from `0x10` up to `0xffff`:
+  by default tags 16–4,015 go to session telemetry and tags 4,016–65,535 to loopback probes. The reference implementation recognises a returned
+  loopback probe by this tag and records the telemetry it stored when it sent the probe, so the returned payload is not trusted: a packet that reaches
+  the originator under a tag it allocated for a pending loopback probe is taken as that probe's return (§4.2.1.2).
 
 ### 4.4 Component placement
 

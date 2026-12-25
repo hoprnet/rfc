@@ -142,11 +142,12 @@ challenge (and make its ticket redeemable) after the _next_ hop acknowledges —
 
 ## 4. Mixing (RFC-0006)
 
-Each node delays every forwarded packet independently, with CSPRNG-generated delays, in a buffer of at most 20,000 packets with backpressure. Two
-delay engines: **uniform**, a delay in `[min_delay, min_delay + delay_range)` (defaults 0 ms / 20 ms) released from a monotonic-clock priority queue
-(stable FIFO on ties); and **Poisson**, a truncated exponential delay (Loopix-style) on a virtual clock, hard bound `max_delay` 20 ms, miss
-probability 0.01, mean about 4.1 ms, due packets released in random order, with an optional constant-occupancy mode. The mixer library defaults to
-Poisson; `hoprd` selects uniform 0–20 ms. Not defended: low-volume traffic windows, global passive adversaries, active dropping, side channels.
+Each node delays every forwarded packet independently, with CSPRNG-generated delays, in a buffer with backpressure (default capacity 20,000 packets).
+Two delay engines: **uniform**, a delay in `[min_delay, min_delay + delay_range)` (defaults 0 ms / 20 ms) released from a monotonic-clock priority
+queue (stable FIFO on ties); and **Poisson**, a truncated exponential delay (Loopix-style) on a virtual clock, every packet due within `max_delay`
+(defaults 20 ms, miss probability 0.01, mean about 4.1 ms), due packets released in random order, with an optional constant-privacy mode. The mixer
+library defaults to Poisson; `hoprd` selects uniform 0–20 ms. Not defended: low-volume traffic windows, global passive adversaries, active dropping,
+side channels.
 
 ## 5. Application, Session and Session-Start Layers
 

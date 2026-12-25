@@ -10,7 +10,8 @@
 - **Supersedes:** none
 - **Related Links:** [RFC-0002](../RFC-0002-mixnet-keywords/0002-mixnet-keywords.md),
   [RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md), [RFC-0005](../RFC-0005-proof-of-relay/0005-proof-of-relay.md),
-  [RFC-0008](../RFC-0008-session-protocol/0008-session-protocol.md), [RFC-0009](../RFC-0009-session-start-protocol/0009-session-start-protocol.md),
+  [RFC-0006](../RFC-0006-hopr-mixer/0006-hopr-mixer.md), [RFC-0008](../RFC-0008-session-protocol/0008-session-protocol.md),
+  [RFC-0009](../RFC-0009-session-start-protocol/0009-session-start-protocol.md),
   [RFC-0010](../RFC-0010-automatic-path-discovery/0010-automatic-path-discovery.md)
 
 ## 1. Abstract
@@ -99,9 +100,10 @@ The intermediate stream also records whether the relay at the end of the edge de
 - the SURB delivery rate, read relative to the edge's own decaying peak and discounted by its recent trend; and
 - the share of loopback probes over the edge that returned within the loopback window (default 60 s).
 
-The relay is **starved** when this evidence reads exactly zero: every witness present says nothing came back. Once at least `min_loopbacks_for_rate`
-loopbacks (default `3`) crossed the edge in the window, the loopback witness counts as positive only if at least `min_loopback_return_rate` of them
-(default `0.1`) returned; below that count, one returned loopback is enough.
+The relay is **starved** when this evidence reads exactly zero: every witness present is negative. The SURB witness is negative when no SURB came
+back. The loopback witness is negative when no loopback returned, except that once at least `min_loopbacks_for_rate` loopbacks (default `3`) crossed
+the edge in the window, it is negative unless at least `min_loopback_return_rate` of them (default `0.1`) returned. For example, one returned loopback
+out of 11 with no SURB back starves the relay.
 
 ### 4.2 Edge score
 
@@ -137,9 +139,9 @@ inter_score = delivery_rate × latency_score(latency)
   own loopbacks keep returning, the larger of the two is used instead, because SURBs that are minted but not yet spent read the same as lost ones.
   This exception ends when the run of loopbacks lost since the last returned one has a probability below `0.05` at the edge's return rate, or when the
   SURB rate has collapsed and no loopback has returned since.
-- `latency` is the minimum of the sliding window of attributed latency samples (§4.1). The minimum strips the random mixing delays that relays add
-  (RFC-0006), which only ever lengthen a sample. When the window is empty, the immediate stream's latency EMA is used, and when that is absent too,
-  the `unmeasured_latency_score` multiplier applies.
+- `latency` is the minimum of the sliding window of attributed latency samples (§4.1). The minimum reduces the influence of the random mixing delays
+  that relays add ([RFC-0006](../RFC-0006-hopr-mixer/0006-hopr-mixer.md)), which only ever lengthen a sample. When the window is empty, the immediate
+  stream's latency EMA is used, and when that is absent too, the `unmeasured_latency_score` multiplier applies.
 - `inter_score` is absent until there is a `delivery_rate`.
 
 **Combined edge score** — the edge score combines the two measurement streams:
@@ -248,10 +250,10 @@ Candidate enumeration is capped at `max_paths` (default `50`) paths per query to
 **Spread over first relays**: a single capped DFS returns the whole subtree of one first relay before it reaches the next, so a pool of 50 can name
 only one or two first relays. For paths of two or more edges the selector therefore first enumerates the admissible first edges, then searches each
 first relay's continuations separately for an even share `⌈max_paths / first_relays⌉`, continuing the path value from the value after the first edge
-so that every path costs exactly what one traversal would make it cost. The shares are interleaved, so a pool cut short at `max_paths` keeps every
-first relay. A continuation that has no positive value or runs back through the source does not count towards the share; while too few usable
-continuations are found, the search for that relay is repeated with a doubled limit, at most four times in total. Phase 1 (§4.4.1) and return-path
-generation (§4.4.2) both use this spread search.
+so that every path costs exactly what one traversal would make it cost. The shares are interleaved, so a pool cut short at `max_paths` keeps as many
+first relays as the cap permits. A continuation that has no positive value or runs back through the source does not count towards the share; while too
+few usable continuations are found, the search for that relay is repeated with a doubled limit, at most four times in total. Phase 1 (§4.4.1) and
+return-path generation (§4.4.2) both use this spread search.
 
 #### 4.4.1 Two-phase forward candidate generation
 
@@ -307,9 +309,10 @@ When the pool is larger than the floor, the selector keeps exactly `min_paths_an
 3. takes from them in four passes, each in latency order: first one candidate per not-yet-represented first relay whose later relays are all under the
    cap below; then any candidate under the cap; then, over the cap, candidates with a not-yet-represented first relay; then the best of the rest.
 
-The cap bounds how often one relay may appear past the first position: in at most `⌈n / 3⌉` of the `n` fully-measured candidates retained, counting
-all later positions together. Without it the best path from each first relay often runs through the same second relay, and the death of that one relay
-takes out the whole forward direction.
+The cap expresses a preference on how often one relay appears past the first position: in at most `⌈n / 3⌉` of the `n` fully-measured candidates
+retained, counting all later positions together. It is not a guarantee: passes three and four take candidates over the cap when too few remain under
+it, so in a sparse graph one later relay can appear in every retained candidate. Without it the best path from each first relay often runs through the
+same second relay, and the death of that one relay takes out the whole forward direction.
 
 This bounds the pool to a diverse, well-measured set rather than many near-duplicate routes sharing a first or middle hop.
 
@@ -437,8 +440,9 @@ validated on every invocation.
 triggering concurrent cache misses. The reference implementation also runs a sweep at once whenever relay health (§4.3) changes.
 
 The background task MUST NOT block request handling. A key whose refresh finds no route (the selector returns no candidates or no candidate validates)
-MUST be removed from the cache, because serving the old entry would keep drawing paths through what made them fail, such as a dead relay. The next
-request for the key then fills it again. A refresh MUST NOT overwrite an entry that was replaced while the refresh was running.
+MUST be removed from the cache, provided the entry is still the one the refresh read when it began, because serving the old entry would keep drawing
+paths through what made them fail, such as a dead relay. The next request for the key then fills it again. A refresh MUST NOT overwrite an entry that
+was replaced while the refresh was running.
 
 An implementation MAY also rebuild all entries for one source on demand, for example the return-path entries `(counterparty, local node, hops)` when
 the counterparty's replies stop arriving. Such an on-demand rebuild replaces an entry only when it finds a route and otherwise keeps the existing
@@ -486,7 +490,9 @@ Both validate. The `WeightedCollection` stores them with total weight `W = 0.72 
 
 The lower-value path via R2 is still selected with significant probability, ensuring relay diversity. For clarity this example treats the stored
 weight as equal to the path value. In the full model each weight is additionally scaled by the latency and capacity factors of §4.5 and tempered
-(§4.5.1): with the default exponent `0.5` the stored weights are `√0.72 ≈ 0.85` and `√0.42 ≈ 0.65`, which moves the split to about 57 % and 43 %.
+(§4.5.1): with the default exponent `0.5` the stored weights are `√0.72 ≈ 0.85` and `√0.42 ≈ 0.65`, which moves the split to about 57 % and 43 % if
+the shaping factors are neutral (the example does not set them). With the default 10 % of draws made uniformly at random (§4.5.1), the overall split
+is about 56 % and 44 %.
 
 ## 5. Design considerations
 
