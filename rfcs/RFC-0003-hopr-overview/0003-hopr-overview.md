@@ -73,8 +73,8 @@ The HOPR network comprises different node roles based on their function in messa
 
 - **Entry nodes**: nodes that initiate communication sessions and inject messages into the network
 - **Relay nodes**: intermediate nodes that forward messages along routing paths and receive payment for their relay services
-- **Exit nodes**: nodes that accept an Entry node's Session and are the destination of its forward packets; they act on the Entry's behalf and reply
-  over its SURBs
+- **Exit nodes**: nodes that accept or refuse an Entry node's Session request; once they accept, they are the destination of its forward packets, act
+  on the Entry's behalf and reply over its SURBs
 - **Payment infrastructure**: on-chain payment channels that enable efficient microtransactions between nodes without requiring a blockchain
   transaction for each payment
 
@@ -117,8 +117,8 @@ The network architecture provides several key privacy guarantees through its lay
 
 - **Sender anonymity**: relay nodes cannot determine the original sender of a message due to onion routing. Each node only knows the immediate
   previous hop, not the ultimate source [06].
-- **Receiver anonymity**: each relay knows only the next hop, so only the last relay sees the destination node. In a Session, the Exit sees the
-  Session target but not the Entry's identity [06].
+- **Receiver anonymity**: only the last relay sees the destination node; earlier relays learn their next hop but not the destination. In a Session
+  with at least one relay on each path, the Exit sees the Session target but not the Entry's identity [06].
 - **Unlinkability**: observers cannot link multiple messages from the same sender or to the same receiver [06]. Different messages may take different
   paths, and the encryption prevents correlation.
 - **Traffic analysis resistance**: random delays introduced by the mixer component ([RFC-0006](../RFC-0006-hopr-mixer/0006-hopr-mixer.md)) and packet
@@ -253,10 +253,11 @@ The HOPR protocol provides multiple integration points to support various applic
 
 ## 6. Update Log
 
-- v1.1.0 (2026-12-27): §4.1 and §5.3: the Exit node is the Session role defined in RFC-0002; Entry and Exit are Session roles, relay is a path role.
-  Path selection now refers to RFC-0014. Added Exit incentives via PIX (RFC-0012) to §4.3 and §5.2.4. §4.4: only the last relay sees the destination;
-  the Exit sees the Session target. §5.2.2 no longer claims slashing; an undelivered packet's ticket cannot be redeemed. §5.2.3 is generic:
-  independent random per-packet delays. Follows hoprnet master 85566e47e2.
+- v1.1.0 (2026-12-27): §4.1, §5.3: Entry and Exit are Session roles (RFC-0002), relay is a path role. Path selection now refers to RFC-0014. Added
+  Exit incentives via PIX (RFC-0012) to §4.3 and §5.2.4. §4.4: only the last relay sees the destination; with relays on both paths, the Exit sees the
+  Session target but not the Entry's identity. §5.2.4: Session acknowledgements are frame acknowledgements (RFC-0008). §5.2.2 no longer claims
+  slashing; an undelivered packet's ticket cannot be redeemed. §5.2.3 is generic: independent random per-packet delays. Follows hoprnet master
+  85566e47e2.
 
 ## 7. References
 

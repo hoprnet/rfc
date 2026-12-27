@@ -45,7 +45,7 @@ The terminology defined in this document serves as the authoritative reference f
 - **Entry node**: the node that requests a Session ([RFC-0009](../RFC-0009-session-start-protocol/0009-session-start-protocol.md)) and, once it is
   established, sends its forward packets.
 
-- **Exit node**: the node that answers an Entry node's Session request, accepting or refusing it. Once it accepts, it is the destination of the
+- **Exit node**: the node that receives an Entry node's Session request and accepts or refuses it. Once it accepts, it is the destination of the
   Session's forward packets; it acts on the Entry's behalf and sends replies over the Entry's SURBs.
 
 - **Peer**: a node that is connected to another node in the p2p network. Each peer has a unique identifier and can communicate with other peers. The
@@ -125,7 +125,7 @@ The terminology defined in this document serves as the authoritative reference f
   packet by a proof-of-relay challenge; the next hop can redeem it only if it wins and its challenge is solved. The ticket to the final hop has zero
   value and uses no channel ([RFC-0005](../RFC-0005-proof-of-relay/0005-proof-of-relay.md)).
 
-- **Acknowledgement** (packet acknowledgement): a signed message that a node returns to the previous hop for a received packet; it carries the
+- **Acknowledgement** (**packet acknowledgement**): a signed message that a node returns to the previous hop for a received packet; it carries the
   half-key the previous hop needs to solve its ticket's challenge ([RFC-0005](../RFC-0005-proof-of-relay/0005-proof-of-relay.md)). Session frame
   acknowledgements ([RFC-0008](../RFC-0008-session-protocol/0008-session-protocol.md)) are a different message.
 
