@@ -5,7 +5,7 @@
 - **Status:** Draft
 - **Author(s):** Lukas Pohanka (@NumberFour8), Qianchen Yu (@QYuQianchen)
 - **Created:** 2025-03-28
-- **Updated:** 2026-12-27
+- **Updated:** 2026-12-15
 - **Version:** v0.7.0 (Draft)
 - **Supersedes:** none
 - **Related Links:** [RFC-0003](../RFC-0003-hopr-overview/0003-hopr-overview.md),
@@ -490,29 +490,33 @@ PIX uses these RFC-0009 `SessionError` codes:
 
 ### 2.3.12 Timers and limits
 
-`B` SHOULD enforce these limits; `n` is the batch size:
+`B` SHOULD enforce these limits; `n` is the batch size. Service is the Session data `B` sends to `A`; fill and `ExitCommitmentRequest`s are not
+service, though they use up quota (Section 2.3.7).
 
-| Limit                    | Rule                                                                                                                                    | RECOMMENDED value                                                                                        |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| Commitment deadline      | terminate if `EntryCommitment_i` is not complete within `n` times this after the request                                                | 20 s                                                                                                     |
-| Deposit deadline         | terminate (`DepositNotReceived`) if `SSA_i` is not funded within `n` times this after `B` derived it                                    | 60 s                                                                                                     |
-| Recovery idle            | terminate if a funded SSA receives no share for this long while `B` serves packets; re-armed otherwise                                  | 60 s                                                                                                     |
-| Share silence            | where `B` sends fill: terminate if the funded front SSA receives no share for this long                                                 | 360 s                                                                                                    |
-| Share-less SURBs         | terminate if, after the front SSA was first both funded and the front, more than this many SURBs without a share (Section 2.3.5) arrive | 20 000, or twice the largest SURB buffer size `A` has announced (RFC-0009, up to `B`'s maximum), if more |
-| Recovery hard limit      | terminate if an SSA is not recovered within this after it became the front SSA                                                          | 4 h                                                                                                      |
-| Service before funding   | serve at most this many packets while the front SSA is not funded                                                                       | 10 000 packets                                                                                           |
-| Egress credit            | while the front SSA is funded, serve only while the packets served for it stay below `min(E, floor(h * (t+1+surplus) / (t+1)) + p) + S` | `S` = 2 048 packets                                                                                      |
-| Re-sends and re-requests | Sections 2.3.8 and 2.3.9                                                                                                                | 3 s; opening request: 2 re-sends                                                                         |
+| Limit                    | Rule                                                                                                   | RECOMMENDED value                |
+| ------------------------ | ------------------------------------------------------------------------------------------------------ | -------------------------------- |
+| Commitment deadline      | terminate if `EntryCommitment_i` is not complete within `n` times this after the request               | 20 s                             |
+| Deposit deadline         | terminate (`DepositNotReceived`) if `SSA_i` is not funded within `n` times this after `B` derived it   | 60 s                             |
+| Recovery idle            | terminate if a funded SSA receives no share for this long while `B` serves packets; re-armed otherwise | 60 s                             |
+| Share silence            | where `B` sends fill: terminate if the funded front SSA receives no share for this long                | 360 s                            |
+| Share-less SURBs         | terminate if more than this many SURBs without a share (Section 2.3.5) arrive at the funded front SSA  | `max(20 000, 2 × SURB buffer)`   |
+| Recovery hard limit      | terminate if an SSA is not recovered within this after it became the front SSA                         | 4 h                              |
+| Service before funding   | serve at most this many packets while the front SSA is not funded                                      | 10 000 packets                   |
+| Egress credit            | while the front SSA is funded, serve it only within its credit (below)                                 | `S` = 2 048 packets              |
+| Re-sends and re-requests | Sections 2.3.8 and 2.3.9                                                                               | 3 s; opening request: 2 re-sends |
 
-In the egress credit:
-
-- `E = m * (t+1+surplus)` (Section 2.3.8); `h` counts the shares of the SSA that passed the checks of Section 2.3.5, at most `t+1+surplus` per
-  polynomial.
+- A recovered SSA stays the front SSA for these limits until a share of a later SSA arrives, all its `E` shares have arrived, or it has been served
+  `E + S` packets.
+- Share-less SURBs are counted from when the front SSA was first both funded and the front. The SURB buffer is the largest SURB buffer size `A` has
+  announced (RFC-0009), capped by `B`'s maximum.
+- The credit of the funded front SSA: the packets served for it stay below `min(E, floor(h * (t+1+surplus) / (t+1)) + p) + S`, with
+  `E = m * (t+1+surplus)` (Section 2.3.8).
+- `h` counts the shares of the SSA that passed the checks of Section 2.3.5, at most `t+1+surplus` per polynomial.
 - `p` counts the packets served for the SSA that could not return its shares: those served before it was funded, and those on SURBs carrying an
-  earlier SSA's shares. It is at most the service-before-funding limit.
-- `B` thus serves an SSA at most `E + S` packets, those before its funding included. Packets counted in `p` may return none of its shares, so an SSA
-  whose spare shares (`m * surplus`, less those lost) are fewer than `p - S` may not complete.
-- Service is the Session data `B` sends to `A`; fill and `ExitCommitmentRequest`s are not service.
+  earlier SSA's shares; a packet of both kinds counts once. It is at most the service-before-funding limit. Other packets that return no share use up
+  `S`.
+- `B` thus serves an SSA at most `E + S` packets, those before its funding included. Without fill, an SSA may not complete when `p - S` exceeds the
+  shares it can spare (at most `m * surplus`, less those lost).
 
 `A` SHOULD apply the 3 s repeat grace of Section 2.3.8 and MAY apply the retransmission limit of Section 2.3.9 (8 per SSA).
 
@@ -540,7 +544,7 @@ In the egress credit:
 
 # 4 Update Log
 
-- v0.7.0 (2026-12-27): Follows hoprnet master ef812ec919. Added batches, the 0.85 successor floor and the Entry's admission rule (Section 2.3.8),
+- v0.7.0 (2026-12-15): Follows hoprnet master ef812ec919. Added batches, the 0.85 successor floor and the Entry's admission rule (Section 2.3.8),
   commitment retransmission (2.3.9), pseudonym continuity and resume (2.3.10), error codes (2.3.11) and timers (2.3.12). Shares of an SSA come before
   any share of a later SSA. Every failed share check, interpolation or `PoK_i` ends the Session; identity commitments are rejected; the return path
   needs at least one hop. `W` gains `DepositData` and `NotifyDeposit`. Defaults are now `m = 4096`, `t+1 = 32`, derived `surplus = 79`. The cost
