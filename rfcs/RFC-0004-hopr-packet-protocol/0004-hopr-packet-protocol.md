@@ -734,11 +734,12 @@ The acknowledgement is the structure of [RFC-0005](../RFC-0005-proof-of-relay/00
 Acknowledgements travel in an acknowledgement packet, sent directly to the previous hop:
 
 - a forward packet with `N = 0` and a zero-value ticket;
-- `NoAckFlag` = 1, a random `SenderId`, `num_surbs` = 0, `signals` = 0;
+- `NoAckFlag` = 1, a random `SenderId`, `signals` = 0;
 - `user_payload` = `n` (u16, big-endian) || `Acknowledgement_1` || ... || `Acknowledgement_n`, with `n <= 33`.
 
-A node MAY put several acknowledgements for the same previous hop into one acknowledgement packet. A receiver MUST treat every final packet with
-`NoAckFlag` = 1 as an acknowledgement packet, and MUST reject it if `user_payload` is shorter than `2 + 96 * n` bytes.
+An acknowledgement packet SHOULD NOT carry a SURB. A node MAY put several acknowledgements for the same previous hop into one acknowledgement packet.
+A receiver MUST treat every final packet with `NoAckFlag` = 1 as an acknowledgement packet, and MUST reject it if `user_payload` is shorter than
+`2 + 96 * n` bytes.
 
 ## 6. Appendix A
 
