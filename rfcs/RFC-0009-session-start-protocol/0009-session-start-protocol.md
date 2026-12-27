@@ -5,8 +5,8 @@
 - **Status:** Finalised
 - **Author(s):** Tino Breddin (@tolbrino), Lukas Pohanka (@NumberFour8)
 - **Created:** 2025-08-20
-- **Updated:** 2026-12-15
-- **Version:** v5.0.0 (Finalised)
+- **Updated:** 2026-12-17
+- **Version:** v5.1.0 (Finalised)
 - **Supersedes:** none
 - **Related Links:** [RFC-0002](../RFC-0002-mixnet-keywords/0002-mixnet-keywords.md),
   [RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md), [RFC-0008](../RFC-0008-session-protocol/0008-session-protocol.md),
@@ -156,7 +156,8 @@ Additional Data layout (bit 127 is the most significant):
 | ------- | ---------------------------------------------------------------------------------------------- |
 | 127..96 | PIX parameters word (Section 4.8.1) if `UsePIX` is set, otherwise zero                         |
 | 95..64  | Desired SURB buffer size if `NoRateControl` is unset, otherwise zero; zero means not announced |
-| 63..34  | Reserved for a future resume secret (Section 8); MUST be zero, ignored by receivers            |
+| 63..42  | Reserved; MUST be zero, ignored by receivers                                                   |
+| 41..34  | PIX deposit pool id (Section 4.3.3) if `UsePIX` is set, otherwise zero                         |
 | 33      | Resume attempt (Section 4.14)                                                                  |
 | 32      | Forward receipts requested (Section 4.13)                                                      |
 | 31..0   | Entry node's session idle timeout in whole seconds; zero means not announced                   |
@@ -184,8 +185,9 @@ Bits are numbered from the least significant bit of the capabilities byte.
 - Bits 1 and 2 together select combined ACK- and NACK-based retransmission.
 - A receiver MUST ignore unknown capability bits, and MUST drop a `StartSession` whose known bits form an invalid combination (bit 0, 1 or 2 without
   bit 3) as malformed.
-- With bit 5, an exit node that does not accept the PIX parameters in Additional Data refuses with `UnacceptablePixParams`
-  ([RFC-0012](../RFC-0012-protocol-for-incentivization-of-exits/0012-protocol-for-incentivization-of-exits.md) Section 2.3.7).
+- With bit 5, an exit node that does not accept the PIX parameters in Additional Data, or does not serve the offered deposit pool (Section 4.3.3),
+  refuses with `UnacceptablePixParams` ([RFC-0012](../RFC-0012-protocol-for-incentivization-of-exits/0012-protocol-for-incentivization-of-exits.md)
+  Section 2.3.7).
 
 #### 4.3.2 Session Target
 
@@ -200,6 +202,24 @@ SockAddr = { "V4": [[4*4 uint], uint] } / { "V6": [[16*16 uint], uint] }        
 
 - `ExitNode` names a service local to the exit node; it cannot be sealed.
 - `Sealed` is reserved for a host encrypted to the exit node; the encryption is unspecified, and entry nodes SHOULD NOT send it.
+
+#### 4.3.3 PIX Deposit Pool
+
+With `UsePIX`, Additional Data bits 41..34 carry the id of the deposit pool the entry node offers for the session's deposits. The ids are assigned by
+the registry of [RFC-0012](../RFC-0012-protocol-for-incentivization-of-exits/0012-protocol-for-incentivization-of-exits.md) Appendix 6; id `0` is the
+network's original pool.
+
+- The entry node chooses the pool. It MUST NOT offer an id the registry has not assigned.
+- An exit node MUST refuse an offer of a pool it does not serve with `UnacceptablePixParams`. This applies to a resume attempt too, before the checks
+  of Section 4.14.
+- No message confirms the pool: a request for new SSAs (Section 4.8) is the exit node's agreement to the offered pool, and its deposit data is that
+  pool's.
+- The pool is fixed for the pseudonym: a resume attempt carries the pool id of the held session (Section 4.14), and an exit node that holds a PIX
+  session under the pseudonym refuses a `StartSession` that offers another pool with `NotResumable` (Section 4.15).
+- An entry node MUST NOT offer another pool under a pseudonym for which it still holds PIX state; it uses a fresh pseudonym. A request for new SSAs
+  names its session by pseudonym only, so a late one from the earlier session could not be told from one of the new session.
+- An exit node that predates these bits ignores them and serves pool `0`, which the entry node cannot detect; Section 6.1 gives the rule that covers
+  this.
 
 ### 4.4 SessionEstablished Message
 
@@ -276,15 +296,15 @@ Identifier rules:
 
 #### 4.5.1 Error Codes
 
-| Code   | Name                    | Description                                                                                                                                                                                                | Recommended Action                                                                                              |
-| ------ | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `0x00` | Unknown Error           | Unspecified error condition                                                                                                                                                                                | Retry with different parameters or select alternative exit node                                                 |
-| `0x01` | No Slots Available      | Exit node has no available session slots                                                                                                                                                                   | Retry after delay or select alternative exit node                                                               |
-| `0x02` | Busy                    | Exit node is temporarily busy processing requests                                                                                                                                                          | Retry after brief exponential backoff delay                                                                     |
-| `0x03` | Unacceptable PIX Params | PIX is required, or the PIX parameters are not acceptable; after establishment: [RFC-0012](../RFC-0012-protocol-for-incentivization-of-exits/0012-protocol-for-incentivization-of-exits.md) Section 2.3.11 | Offer different PIX parameters or select alternative exit node                                                  |
-| `0x04` | Target Not Admitted     | Exit node does not serve the session target on the offered terms                                                                                                                                           | Select alternative exit node                                                                                    |
-| `0x05` | Not Resumable           | Exit node cannot resume the session under this pseudonym                                                                                                                                                   | Open a new session under a fresh pseudonym                                                                      |
-| `0x06` | Deposit Not Received    | A deposit owed for a PIX cycle was not received in time                                                                                                                                                    | See [RFC-0012](../RFC-0012-protocol-for-incentivization-of-exits/0012-protocol-for-incentivization-of-exits.md) |
+| Code   | Name                    | Description                                                                                                                                                                                                                            | Recommended Action                                                                                              |
+| ------ | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `0x00` | Unknown Error           | Unspecified error condition                                                                                                                                                                                                            | Retry with different parameters or select alternative exit node                                                 |
+| `0x01` | No Slots Available      | Exit node has no available session slots                                                                                                                                                                                               | Retry after delay or select alternative exit node                                                               |
+| `0x02` | Busy                    | Exit node is temporarily busy processing requests                                                                                                                                                                                      | Retry after brief exponential backoff delay                                                                     |
+| `0x03` | Unacceptable PIX Params | PIX is required, or the PIX parameters or the offered deposit pool are not acceptable; after establishment: [RFC-0012](../RFC-0012-protocol-for-incentivization-of-exits/0012-protocol-for-incentivization-of-exits.md) Section 2.3.11 | Offer different PIX parameters or another deposit pool, or select alternative exit node                         |
+| `0x04` | Target Not Admitted     | Exit node does not serve the session target on the offered terms                                                                                                                                                                       | Select alternative exit node                                                                                    |
+| `0x05` | Not Resumable           | Exit node cannot resume the session under this pseudonym                                                                                                                                                                               | Open a new session under a fresh pseudonym                                                                      |
+| `0x06` | Deposit Not Received    | A deposit owed for a PIX cycle was not received in time                                                                                                                                                                                | See [RFC-0012](../RFC-0012-protocol-for-incentivization-of-exits/0012-protocol-for-incentivization-of-exits.md) |
 
 - A receiver MUST interpret an unknown code as `0x00`.
 - Codes `0x03`, `0x04` and `0x05` are permanent: the entry node SHOULD NOT repeat the same request.
@@ -389,6 +409,8 @@ title "SsaRequest Message"
 | **Session ID**     | Variable | CBOR-encoded session identifier                                                                       | MUST match an established session ID                              |
 
 - Exactly one of NumCommitments and NumMissingRuns MUST be non-zero.
+- A request for new SSAs is the exit node's agreement to the deposit pool the entry node offered; its DepositData is in that pool's format (Section
+  4.3.3).
 - SSA indices MUST be non-zero.
 - The runs of one SSA MUST be ascending and disjoint, with `first <= last < 16192`.
 - On a retransmission request, the entry node re-sends the named commitments and MUST NOT make a new deposit; it MAY limit the retransmissions it
@@ -482,6 +504,7 @@ sequenceDiagram
 | **Payload Limits**        | MUST              | Messages MUST fit within HOPR packet payload limits (see [RFC-0004](../RFC-0004-hopr-packet-protocol/0004-hopr-packet-protocol.md))                                                                        |
 | **PIX Commitment Proof**  | MUST              | `SsaCommit` messages MUST carry the commitment proof if and only if their coefficient index is `0`; the exit node MUST verify it before deriving an SSA deposit address                                    |
 | **PIX Parameter Echo**    | MUST              | `SsaRequest` `Params` MUST equal the PIX parameters the entry node advertised in `StartSession`; the entry node MUST reject the request otherwise                                                          |
+| **PIX Deposit Pool**      | MUST              | An exit node MUST refuse a `StartSession` with `UsePIX` that offers a deposit pool it does not serve (Section 4.3.3)                                                                                       |
 | **Establishment Timeout** | SHOULD            | The establishment timeout SHOULD scale with path length (Section 4.10)                                                                                                                                     |
 
 ### 4.12 Example Message Exchanges
@@ -566,7 +589,7 @@ sequenceDiagram
 
     Note over E,X: Session 1f2e3d4c5b6a79880a1b opened by challenge=0x00000000DEADBEEF, caps=Segmentation+UsePIX+Resumable
     Note over X: Data stream ends and the exit node holds the session for the resume window
-    E->>X: StartSession(challenge=0x00000000DEADBEF0, same caps and PIX word, AdditionalData bit 33 set, target)
+    E->>X: StartSession(challenge=0x00000000DEADBEF0, same caps, PIX word and pool id, AdditionalData bit 33 set, target)
     X->>E: SessionResumed(challenge=0x00000000DEADBEF0, stream_base=65602, session_id=1f2e3d4c5b6a79880a1b)
     Note over E,X: Both directions number frames from 65602
 ```
@@ -620,7 +643,7 @@ Entry node:
 
 - It MUST set `Resumable` (bit 6) in the `StartSession` that opens a session it may resume.
 - A resume attempt is a `StartSession` under the session's pseudonym with Additional Data bit 33 set, a new challenge (Section 4.11), and the
-  capabilities, PIX parameters word and Additional Data bit 32 of the held session.
+  capabilities, PIX parameters word, deposit pool id and Additional Data bit 32 of the held session.
 - It SHOULD set bit 33 only while it still holds PIX state for the pseudonym.
 - It MUST check `SessionResumed` as Section 4.4.1 states.
 - If it receives `SessionEstablished` in answer to a resume attempt, or can no longer continue the held state, it MUST treat the attempt as failed and
@@ -637,7 +660,7 @@ Exit node:
   2. that session was opened with `Resumable` set;
   3. the attempt's challenge is greater than the challenge that opened the held session's current instance, so that a delayed, abandoned attempt
      cannot take over a newer instance;
-  4. the attempt's capabilities, PIX parameters word and Additional Data bit 32 equal the held session's.
+  4. the attempt's capabilities, PIX parameters word, deposit pool id and Additional Data bit 32 equal the held session's.
 - It MAY refuse a takeover with `NotResumable` or `Busy` for local reasons, e.g. no PIX cycle paid yet.
 - On a takeover, the held instance ends, the attempt's challenge opens the new instance, and the exit node answers `SessionResumed` (Section 4.4.1).
 
@@ -650,8 +673,11 @@ Exit node:
   - while the original is still being processed, it MAY drop the repeat;
   - once the session is established, it SHOULD answer with the same `SessionEstablished` or `SessionResumed`, up to the limit of Section 4.10.
 - The entry node MUST ignore a reply whose challenge it no longer awaits.
-- An exit node that holds a session under a pseudonym MUST refuse any other `StartSession` under it: with `NoSlotsAvailable` if bit 33 is clear, and
-  with `NotResumable` if it is set and Section 4.14 does not apply.
+- An exit node that holds a session under a pseudonym MUST refuse any other `StartSession` under it:
+  - with `NotResumable` if bit 33 is set and Section 4.14 does not apply;
+  - with `NotResumable` if bit 33 is clear, the held session uses PIX and the request offers another deposit pool (Section 4.3.3): no repeat of that
+    request can succeed while the session is held;
+  - with `NoSlotsAvailable` otherwise.
 - The exit node MAY leave a refusal unanswered.
 - A node MUST NOT answer a malformed message, a message of unknown type, or a message that names no session or request it holds; it drops them.
 - The entry node MUST treat a missing reply like a refusal: the attempt fails at the establishment timeout.
@@ -691,12 +717,15 @@ Exit node:
   - a new message type, or a new meaning a receiver must act on, MUST be sent only after the peer has opted in (e.g. Additional Data bit 32 or 33, or
     capability `Resumable`);
   - new error codes, `KeepAlive` flags, capability bits and Additional Data bits MUST be safe for a receiver to ignore and MAY be sent to any peer.
+- The deposit pool id (Section 4.3.3) is the one exception: a receiver that ignores it serves pool `0` whatever was offered, and no reply shows which
+  pool it serves. Only the zero value is safe to send to any peer. The registry therefore MUST NOT assign another id while exit nodes that predate the
+  pool id can still be reached.
 - Any other change MUST use a new version number.
 - Implementations MUST reject messages with unknown or unsupported version numbers.
 - Version negotiation is out of scope.
 - Version history:
   - `0x04` extended the `StartSession` Additional Data to 16 bytes; added since under the additive-extension rule: `ForwardReceipts`,
-    `SessionResumed`, error codes `0x05`–`0x06`, capability bit 6, `KeepAlive` flag `0x04` and Additional Data bits 33..0.
+    `SessionResumed`, error codes `0x05`–`0x06`, capability bit 6, `KeepAlive` flag `0x04` and Additional Data bits 41..0.
   - `0x03` added the `SsaCommit` and `SsaRequest` messages for PIX incentivization and the `SessionError` identifier type; deposit data and
     retransmission requests in `SsaRequest` came later under `0x03`.
   - `0x02` is the version prior to PIX.
@@ -740,7 +769,9 @@ Without adequate transport-level security:
   (Section 4.15).
 - **Session hijacking**: A guessed or leaked pseudonym lets an attacker send control messages for the session; pseudonyms MUST be random.
 - **Session takeover**: A resume attempt is authorised by the pseudonym alone, so whoever knows it can take over a session the exit node holds for
-  resumption; Additional Data bits 63..34 are reserved for a future resume secret (Section 8).
+  resumption; a resume secret is future work (Section 8).
+- **Deposit pool mismatch**: The exit node's agreement to the offered deposit pool is implicit (Section 4.3.3). An entry node that offered a pool to
+  an exit node that ignores the pool id would deposit into a pool that exit node does not watch; the registry rule of Section 6.1 prevents this.
 - **Stale errors**: A `SessionError` identified by session ID cannot name the instance, so a delayed one can close a successor instance under the same
   pseudonym; errors to a `Resumable` entry node are identified by challenge for this reason.
 
@@ -765,7 +796,8 @@ Potential areas for future protocol enhancements include:
   pooling or 0-RTT establishment.
 - **Enhanced capability negotiation**: More sophisticated capability negotiation mechanisms, including capability versioning and feature discovery.
 - **Heartbeat and health monitoring**: Enhanced keep-alive mechanisms that can carry health status information or quality-of-service metrics.
-- **Resume authentication**: Binding a resume attempt to a secret of the original entry node, in Additional Data bits 63..34.
+- **Resume authentication**: Binding a resume attempt to a secret of the original entry node. The reserved Additional Data bits 63..42 are too few for
+  it, so it needs a wider Additional Data or a field of its own, under a new protocol version.
 - **Sealed targets**: Specifying the encryption of `Sealed` session targets (Section 4.3.2).
 
 ## 9. Implementation Notes
@@ -800,6 +832,10 @@ Implementation guidance; not required for interoperability.
   resumption, error codes `0x05`–`0x06`, capability `Resumable`, `KeepAlive` flag `ManualPing`, Additional Data bits 33..0, the session target schema,
   repeat and silent-drop rules, and the additive-extension rule (the wire version stays `0x04`). `SsaCommit` carries constant terms only. Unknown
   capability bits are now ignored. Corrected the version history. Moved implementation guidance to Appendix 2.
+- v5.1.0 (2026-12-17): Follows hoprnet master 46909e5f7e. Additional Data bits 41..34 carry the PIX deposit pool id (Section 4.3.3): an exit node
+  refuses a pool it does not serve with `UnacceptablePixParams`, and its request for new SSAs is its agreement to the offered pool. A `StartSession`
+  that offers another pool under a pseudonym with a held PIX session is refused with `NotResumable` (Section 4.15). Bits 63..42 stay reserved; the
+  resume secret no longer fits them.
 
 ## 13. References
 
