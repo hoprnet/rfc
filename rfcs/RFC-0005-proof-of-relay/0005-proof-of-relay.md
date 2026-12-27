@@ -5,7 +5,7 @@
 - **Status:** Finalised
 - **Author(s):** Lukas Pohanka (@NumberFour8), Qianchen Yu (@QYuQianchen)
 - **Created:** 2025-04-02
-- **Updated:** 2026-12-15
+- **Updated:** 2026-12-27
 - **Version:** v2.0.0 (Finalised)
 - **Supersedes:** none
 - **Related Links:** [RFC-0002](../RFC-0002-mixnet-keywords/0002-mixnet-keywords.md),
@@ -267,8 +267,8 @@ complete ticket becomes the `ticket` field of the `HOPR_Packet` (see [RFC-0004](
 The channel from the creator to `N_j` MUST exist and be `OPEN`.
 
 1. `counterparty` MUST be the address of `N_j`.
-2. `amount` SHOULD be `(ticket_price / win_prob) * (n - j)`, where `win_prob` is the ticket's winning probability; it MUST NOT exceed the channel's
-   `balance`.
+2. `amount` SHOULD be `floor(ticket_price / win_prob) * (n - j)`, where `win_prob = m / 2^52`, with `m = (encoded_win_prob + 1) >> 4`, is the ticket's
+   winning probability (Section 6.1) truncated to 52 bits; it MUST NOT exceed the channel's `balance`.
 3. `index` MUST be at least the channel's `ticket_index` and MUST be unique within the channel and `channel_epoch`.
 4. `encoded_win_prob` MUST be at least the minimum winning probability. A relay SHOULD use at least the winning probability of the ticket it received.
 5. `channel_epoch` MUST be the channel's `channel_epoch`.
@@ -308,15 +308,19 @@ path position of `N_i` (from the packet header, see [RFC-0004](../RFC-0004-hopr-
 1. `corr_channel` MUST exist and MUST NOT be `CLOSED`.
 2. The signature MUST recover `P` from `H_ticket` computed with `channel_id = H(P || counterparty)`.
 3. `counterparty` MUST be the address of `N_i`.
-4. `amount` MUST be at least `ticket_price * p`. A relay MAY require a higher local minimum.
+4. `amount` MUST be at least `floor(ticket_price / win_prob) * p`, with the ticket's `win_prob` as in Section 5.3. A relay MAY require a higher local
+   minimum.
 5. `encoded_win_prob` MUST be at least the minimum winning probability.
 6. `channel_epoch` MUST equal the `channel_epoch` of `corr_channel`.
 7. `index` MUST be at least the `ticket_index` of `corr_channel`.
-8. `amount` MUST NOT exceed the `balance` of `corr_channel` minus the total `amount` of the relay's unredeemed winning tickets in `corr_channel`.
-9. The relay SHOULD reject a ticket whose (issuer, `channel_epoch`, `index`) it has already accepted. It MUST NOT require indices to increase (mixing
+8. `amount` MUST NOT exceed the `balance` of `corr_channel`, minus the total `amount` of the relay's unredeemed winning tickets in `corr_channel`,
+   minus the total expected value (`amount * win_prob`) of the tickets of `corr_channel` the relay holds unacknowledged (Section 5.5.2).
+9. The relay SHOULD reject, without a time limit, a ticket whose (issuer, `channel_epoch`, `index`) passed checks 1–8 before. It MAY reject an `index`
+   more than 4096 below the highest such `index` of the issuer and `channel_epoch`, and MUST NOT otherwise require indices to increase (mixing
    reorders packets).
 10. If `corr_channel` is `PENDING_TO_CLOSE`, the relay SHOULD reject the ticket when `closure_time` has passed or is too close to redeem the ticket in
     time.
+11. The relay MUST NOT already hold an unacknowledged ticket for `N_{i+1}` with the same `hint_{i+1}`.
 
 Then the relay:
 
@@ -512,7 +516,7 @@ domainSeparator = keccak256(
 
 ## 10. Update Log
 
-- v2.0.0 (2026-12-15): The document now follows hoprnet master 85566e47e2. Ticket wire format without channel ID and index offset; ticket hash, luck
+- v2.0.0 (2026-12-27): The document now follows hoprnet master ef812ec919. Ticket wire format without channel ID and index offset; ticket hash, luck
   (`<=`, with the signature) and VRF (bases `B` and `G`); chain keys and addresses; 96-byte Ed25519 acknowledgement and which failures are
   acknowledged; ticket index, value and validation rules; PoR byte layouts; channel life-cycle and redemption checks per the channel ledger; timers as
   recommendations. Ticket aggregation removed; implementation ticket states moved to an informative appendix.
