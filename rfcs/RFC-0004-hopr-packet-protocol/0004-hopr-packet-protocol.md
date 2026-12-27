@@ -703,8 +703,8 @@ In any case, the `new_payload` is `PaddedPayload`. The node MUST reject the pack
 
 Receivers do not check the bytes before the first `0xAA`. The zero-prefix check of [01] (section 3.6) is planned for a later version.
 
-If `num_surbs` > 0, the contained SURBs SHOULD be stored for future reply packet creation under the pseudonym of the `SenderId`, with SURB ids per
-section 3.4.3 and the rules of section 4.3.
+If `num_surbs` > 0 and the packet is not an acknowledgement packet (section 5.4.1), the contained SURBs SHOULD be stored for future reply packet
+creation under the pseudonym of the `SenderId`, with SURB ids per section 3.4.3 and the rules of section 4.3.
 
 If `NoAckFlag` = 1, the `user_payload` is an acknowledgement batch (section 5.4.1). Otherwise the `user_payload` can then be used by the upper
 protocol layer.
