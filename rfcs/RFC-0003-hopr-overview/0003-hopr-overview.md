@@ -5,7 +5,7 @@
 - **Status:** Finalised
 - **Author(s):** Tino Breddin (@tolbrino)
 - **Created:** 2025-09-11
-- **Updated:** 2026-12-15
+- **Updated:** 2026-12-27
 - **Version:** v1.1.0 (Finalised)
 - **Supersedes:** none
 - **Related Links:** [RFC-0002](../RFC-0002-mixnet-keywords/0002-mixnet-keywords.md),
@@ -79,7 +79,8 @@ The HOPR network comprises different node roles based on their function in messa
   transaction for each payment
 
 Every HOPR node can simultaneously act as an Entry node, relay node, and Exit node depending on the context of different message flows. The
-distinction between these roles is functional rather than structural, being dependent on a node's position within a specific routing path.
+distinction between these roles is functional rather than structural: Entry and Exit are a node's roles in a Session
+([RFC-0009](../RFC-0009-session-start-protocol/0009-session-start-protocol.md)), and relay is its role in a packet's path.
 
 ### 4.2 Path Construction
 
@@ -106,7 +107,7 @@ The HOPR network employs economic incentives to ensure sustainable operation and
 - **Staking rewards**: nodes that stake tokens and maintain open payment channels receive additional rewards as described in
   [RFC-0007](../RFC-0007-economic-reward-system/0007-economic-reward-system.md), creating incentives for network participation beyond per-message
   payments.
-- **Exit incentives**: an Entry node pays the Exit node for the return traffic the Exit delivers to it, via PIX
+- **Exit incentives**: an Entry node pays the Exit node for the return traffic the Exit sends back to it, via PIX
   ([RFC-0012](../RFC-0012-protocol-for-incentivization-of-exits/0012-protocol-for-incentivization-of-exits.md), Draft), whose negotiation and
   commitment messages the Session Start protocol carries.
 
@@ -116,8 +117,8 @@ The network architecture provides several key privacy guarantees through its lay
 
 - **Sender anonymity**: relay nodes cannot determine the original sender of a message due to onion routing. Each node only knows the immediate
   previous hop, not the ultimate source [06].
-- **Receiver anonymity**: intermediate nodes cannot identify the final recipient of a message. Only the exit node knows the final destination, but not
-  the original sender [06].
+- **Receiver anonymity**: each relay knows only the next hop, so only the last relay sees the destination node. In a Session, the Exit sees the
+  Session target but not the Entry's identity [06].
 - **Unlinkability**: observers cannot link multiple messages from the same sender or to the same receiver [06]. Different messages may take different
   paths, and the encryption prevents correlation.
 - **Traffic analysis resistance**: random delays introduced by the mixer component ([RFC-0006](../RFC-0006-hopr-mixer/0006-hopr-mixer.md)) and packet
@@ -200,8 +201,8 @@ Session protocols provide higher-level communication primitives on top of the ba
   sessions with capability negotiation, session identifier exchange, and keep-alive mechanisms. When an Entry pays the Exit, the Start protocol also
   negotiates PIX ([RFC-0012](../RFC-0012-protocol-for-incentivization-of-exits/0012-protocol-for-incentivization-of-exits.md), Draft).
 - **Data transfer**: [RFC-0008](../RFC-0008-session-protocol/0008-session-protocol.md) provides both reliable and unreliable data transmission modes.
-  Reliable mode includes acknowledgements, retransmissions, and in-order delivery, whilst unreliable mode offers lower latency for applications that
-  can tolerate packet loss.
+  Reliable mode includes frame acknowledgements, retransmissions, and in-order delivery, whilst unreliable mode offers lower latency for applications
+  that can tolerate packet loss.
 - **Message fragmentation**: sessions handle segmentation of large messages into multiple packets and reassembly at the destination, transparently
   managing the fixed packet size constraint.
 - **Connection management**: session lifecycle management including error handling, timeout management, and graceful termination.
@@ -252,9 +253,10 @@ The HOPR protocol provides multiple integration points to support various applic
 
 ## 6. Update Log
 
-- v1.1.0 (2026-12-15): Path selection now refers to RFC-0014. Added Exit incentives via PIX (RFC-0012) to §4.3 and §5.2.4. §5.2.2 no longer claims
-  slashing; an undelivered packet's ticket cannot be redeemed. §5.2.3 is generic: independent random per-packet delays. Follows hoprnet master
-  85566e47e2.
+- v1.1.0 (2026-12-27): §4.1 and §5.3: the Exit node is the Session role defined in RFC-0002; Entry and Exit are Session roles, relay is a path role.
+  Path selection now refers to RFC-0014. Added Exit incentives via PIX (RFC-0012) to §4.3 and §5.2.4. §4.4: only the last relay sees the destination;
+  the Exit sees the Session target. §5.2.2 no longer claims slashing; an undelivered packet's ticket cannot be redeemed. §5.2.3 is generic:
+  independent random per-packet delays. Follows hoprnet master 85566e47e2.
 
 ## 7. References
 
