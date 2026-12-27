@@ -500,7 +500,7 @@ service, though they use up quota (Section 2.3.7).
 | Recovery idle            | terminate if a funded SSA receives no share for this long while `B` serves packets; re-armed otherwise | 60 s                             |
 | Share silence            | where `B` sends fill: terminate if the funded front SSA receives no share for this long                | 360 s                            |
 | Recovery hard limit      | terminate if an SSA is not recovered within this after it became the front SSA                         | 4 h                              |
-| Service before funding   | serve at most this many packets while the front SSA is not funded                                      | 10 000 packets                   |
+| Service before funding   | serve at most this many packets while the front SSA is not funded                                      | 0 packets                        |
 | Egress credit            | while the front SSA is funded, serve it only within its credit (below)                                 | `S` = 2 048 packets              |
 | Re-sends and re-requests | Sections 2.3.8 and 2.3.9                                                                               | 3 s; opening request: 2 re-sends |
 
@@ -515,7 +515,8 @@ service, though they use up quota (Section 2.3.7).
 - `B` thus serves an SSA at most `E + S` packets, those before its funding included, so without fill the last `p - S` shares of the SSA may never be
   returned.
 - `A` SHOULD choose `surplus` so that an SSA still recovers with the probability it chose `surplus` for when its last `l - S` shares are not returned,
-  where `l` is the service-before-funding limit. `B` accepts any split of the quota (Section 2.3.7) and does not check this.
+  where `l` is the service-before-funding limit; with the RECOMMENDED `l = 0` any `surplus` does. `B` accepts any split of the quota (Section 2.3.7)
+  and does not check this.
 - `B` MAY terminate the Session when many SURBs without a share (Section 2.3.5) arrive while the front SSA is funded.
 
 `A` SHOULD apply the 3 s repeat grace of Section 2.3.8 and MAY apply the retransmission limit of Section 2.3.9 (8 per SSA).

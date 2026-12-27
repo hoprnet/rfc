@@ -326,11 +326,12 @@ Batches, successors and resume (§2.3.8–2.3.12):
 - A resume (RFC-0009 `SessionResumed`) keeps the PIX state of `P`. If `B` refuses it (`NotResumable`), answers with a fresh Session, or `A` lacks its
   state, `A` forgets the state and changes pseudonym, closing with `NotResumable` in the last two cases.
 - Errors: `UnacceptablePixParams`, `Busy`, `DepositNotReceived`, `Unknown`, `NotResumable`.
-- Timers (SHOULD): commitment 20 s and deposit 60 s (× batch size), recovery idle 60 s, share silence 360 s, hard limit 4 h, 10 000 packets before
+- Timers (SHOULD): commitment 20 s and deposit 60 s (× batch size), recovery idle 60 s, share silence 360 s, hard limit 4 h, no packets before
   funding. A funded front SSA is served Session data (fill and `ExitCommitmentRequest`s excluded) only while its packets stay below
   `min(E, ⌊h·(t+1+surplus)/(t+1)⌋ + p) + 2 048`, where `E = m·(t+1+surplus)`, `h` counts its accepted shares and `p` its pre-funding packets and those
-  on an earlier SSA's SURBs, at most 10 000; so at most `E + 2 048` packets per SSA. The Entry should pick `surplus` so that an SSA recovers even if
-  its last `p - 2 048` shares never return. An Exit may close a Session fed many share-less SURBs at a funded front SSA.
+  on an earlier SSA's SURBs, at most the pre-funding budget; so at most `E + 2 048` packets per SSA. The Entry should pick `surplus` so that an SSA
+  recovers even if its last `p - 2 048` shares never return; with no service before funding any `surplus` does. An Exit may close a Session fed many
+  share-less SURBs at a funded front SSA.
 
 HOPR instantiation (Appendices 1–2): BabyJubJub (secp256k1 alternative, fixed at build time, not interoperable), BLAKE3-256, IETF ChaCha20 (counter
 0), `KDF(c,k,s) = blake3_derive_key(c, k || s)` read for 44 bytes `iv(12) || k(32)`, HS via RFC 9380 `expand_message_xmd` with BLAKE3 (DST = suite ID
