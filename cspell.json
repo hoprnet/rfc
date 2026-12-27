@@ -132,7 +132,8 @@
     "pipelined",
     "pipelining",
     "fundable",
-    "recomputation"
+    "recomputation",
+    "Resumable"
   ],
   "flagWords": [
     "finalize",
