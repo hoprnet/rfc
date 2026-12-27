@@ -418,7 +418,7 @@ Acceptance at Session start:
 Batches:
 
 - An `ExitCommitmentRequest` requests a batch of `n >= 1` SSAs. `B` fixes `n` at Session start (Section 2.3.7).
-- `A` MAY refuse a batch larger than it accepts, by terminating the Session (`UnacceptablePixParams`).
+- `A` MAY limit the batch size it accepts, and refuses a larger batch by terminating the Session (`UnacceptablePixParams`, Section 2.3.1 step 3).
 - `B` SHOULD NOT hold more than two batches whose SSAs are not yet recovered, that is at most one batch requested ahead of the one being served.
 
 Successor request at the Exit:
