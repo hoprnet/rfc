@@ -315,9 +315,9 @@ path position of `N_i` (from the packet header, see [RFC-0004](../RFC-0004-hopr-
 7. `index` MUST be at least the `ticket_index` of `corr_channel`.
 8. `amount` MUST NOT exceed the `balance` of `corr_channel`, minus the total `amount` of the relay's unredeemed winning tickets in `corr_channel`,
    minus the total expected value (`amount * win_prob`) of the tickets of `corr_channel` the relay holds unacknowledged (Section 5.5.2).
-9. The relay SHOULD reject, without a time limit, a ticket whose (issuer, `channel_epoch`, `index`) passed checks 1–8 before. It MAY reject an `index`
+9. The relay MUST reject, without a time limit, a ticket whose (issuer, `channel_epoch`, `index`) passed checks 1–8 before. It MAY reject an `index`
    more than 4096 below the highest such `index` of the issuer and `channel_epoch`, and MUST NOT otherwise require indices to increase (mixing
-   reorders packets). It MAY forget the recorded indices on restart.
+   reorders packets).
 10. If `corr_channel` is `PENDING_TO_CLOSE`, the relay SHOULD reject the ticket when `closure_time` has passed or is too close to redeem the ticket in
     time.
 11. If the relay already holds an unacknowledged ticket for `N_{i+1}` with the same `hint_{i+1}`, it MUST reject the ticket and keep the stored one.
