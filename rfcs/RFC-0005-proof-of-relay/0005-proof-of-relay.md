@@ -267,8 +267,8 @@ complete ticket becomes the `ticket` field of the `HOPR_Packet` (see [RFC-0004](
 The channel from the creator to `N_j` MUST exist and be `OPEN`.
 
 1. `counterparty` MUST be the address of `N_j`.
-2. `amount` SHOULD be `floor(ticket_price / win_prob) * (n - j)`, where `win_prob = m / 2^52`, with `m = (encoded_win_prob + 1) >> 4`, is the ticket's
-   winning probability (Section 6.1) truncated to 52 bits; it MUST NOT exceed the channel's `balance`.
+2. `amount` SHOULD be `floor(ticket_price / win_prob) * (n - j)` and MUST NOT exceed the channel's `balance`. `win_prob` is the ticket's winning
+   probability truncated to 52 bits: `m / 2^52` with `m = (encoded_win_prob + 1) >> 4` (Section 6.1).
 3. `index` MUST be at least the channel's `ticket_index` and MUST be unique within the channel and `channel_epoch`.
 4. `encoded_win_prob` MUST be at least the minimum winning probability. A relay SHOULD use at least the winning probability of the ticket it received.
 5. `channel_epoch` MUST be the channel's `channel_epoch`.
@@ -308,8 +308,8 @@ path position of `N_i` (from the packet header, see [RFC-0004](../RFC-0004-hopr-
 1. `corr_channel` MUST exist and MUST NOT be `CLOSED`.
 2. The signature MUST recover `P` from `H_ticket` computed with `channel_id = H(P || counterparty)`.
 3. `counterparty` MUST be the address of `N_i`.
-4. `amount` MUST be at least `floor(ticket_price / win_prob) * p`, with the ticket's `win_prob` as in Section 5.3. A relay MAY require a higher local
-   minimum.
+4. `amount` MUST be at least `floor(ticket_price / win_prob) * p`, with the ticket's `win_prob` as in Section 5.3, rule 2; a ticket with `m = 0` fails
+   this check unless `ticket_price` is 0. A relay MAY require a higher local minimum.
 5. `encoded_win_prob` MUST be at least the minimum winning probability.
 6. `channel_epoch` MUST equal the `channel_epoch` of `corr_channel`.
 7. `index` MUST be at least the `ticket_index` of `corr_channel`.
@@ -317,10 +317,10 @@ path position of `N_i` (from the packet header, see [RFC-0004](../RFC-0004-hopr-
    minus the total expected value (`amount * win_prob`) of the tickets of `corr_channel` the relay holds unacknowledged (Section 5.5.2).
 9. The relay SHOULD reject, without a time limit, a ticket whose (issuer, `channel_epoch`, `index`) passed checks 1–8 before. It MAY reject an `index`
    more than 4096 below the highest such `index` of the issuer and `channel_epoch`, and MUST NOT otherwise require indices to increase (mixing
-   reorders packets).
+   reorders packets). It MAY forget the recorded indices on restart.
 10. If `corr_channel` is `PENDING_TO_CLOSE`, the relay SHOULD reject the ticket when `closure_time` has passed or is too close to redeem the ticket in
     time.
-11. The relay MUST NOT already hold an unacknowledged ticket for `N_{i+1}` with the same `hint_{i+1}`.
+11. If the relay already holds an unacknowledged ticket for `N_{i+1}` with the same `hint_{i+1}`, it MUST reject the ticket and keep the stored one.
 
 Then the relay:
 

@@ -133,12 +133,12 @@ Ticket (132 bytes) {
 
 The verifier recomputes `channel_id` from the expected issuer and `counterparty`. The sender gives each ticket a unique index `≥ ticket_index` within
 the epoch; relays reject lower indices, should reject a repeated (issuer, epoch, index) without a time limit, may reject an index more than 4096 below
-the highest accepted one, and otherwise never require increasing indices. Values come from two on-chain oracles (ticket price, minimum winning
-probability): a ticket to the relay at path position `p` should be worth `floor(ticket_price / win_prob) × p` (`win_prob` in 52 bits), and that relay
-requires at least that amount. Relays count the expected value of their unacknowledged tickets against the channel balance and reject a ticket whose
-acknowledgement hint is already pending for the same next hop. The final hop gets a zero-value ticket (random challenge allowed) that it may ignore.
-**The destination of a packet earns nothing at the packet layer** (RFC-0004 defers final-hop incentivisation to RFC-0007) — this is the gap PIX (§7)
-fills.
+the highest one that passed validation, and otherwise never require increasing indices. Values come from two on-chain oracles (ticket price, minimum
+winning probability): a ticket to the relay at path position `p` should be worth `floor(ticket_price / win_prob) × p` (`win_prob`: the ticket's,
+truncated to 52 bits), and that relay requires at least that amount. Relays count the expected value of their unacknowledged tickets against the
+channel balance and reject a ticket whose acknowledgement hint is already pending for the same next hop. The final hop gets a zero-value ticket
+(random challenge allowed) that it may ignore. **The destination of a packet earns nothing at the packet layer** (RFC-0004 defers final-hop
+incentivisation to RFC-0007) — this is the gap PIX (§7) fills.
 
 Acknowledgements are 96 bytes: half-key ‖ Ed25519 signature with the packet key, batched into RFC-0004 ack packets. No ack for packets that fail
 Sphinx decoding, ticket parsing or PoR pre-verification, nor for replays; a random ack when ticket validation or processing fails (duplicates
