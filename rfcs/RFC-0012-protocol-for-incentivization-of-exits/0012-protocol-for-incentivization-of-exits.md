@@ -172,8 +172,8 @@ The price of a quota (Section 2.3.7) is not carried by this protocol:
    On a failure of a) or b), `B` MUST discard the message and continue: a retransmission (Section 2.3.9) can still deliver a valid one, and step 7
    applies.
 
-`B` MAY withhold service until the allocation in step 8f is observed, or serve a bounded amount before it (Section 2.3.12). `B` SHOULD terminate the
-Session if the allocation is not observed by the deposit deadline (Section 2.3.12).
+`B` MAY withhold service until the allocation in step 8f is observed, or serve a bounded amount before it (RECOMMENDED: none, Section 2.3.12). `B`
+SHOULD terminate the Session if the allocation is not observed by the deposit deadline (Section 2.3.12).
 
 The communication between `A` (with pseudonym `P`) and `B` continues as specified in the HOPR protocol (RFC-0004), with these additional rules:
 
@@ -509,14 +509,14 @@ service, though they use up quota (Section 2.3.7).
 - The credit of the funded front SSA: the packets served for it stay below `min(E, floor(h * (t+1+surplus) / (t+1)) + p) + S`, with
   `E = m * (t+1+surplus)` (Section 2.3.8).
 - `h` counts the shares of the SSA that passed the checks of Section 2.3.5, at most `t+1+surplus` per polynomial.
-- `p` counts the packets served for the SSA that could not return its shares: those served before it was funded, and those on SURBs carrying an
-  earlier SSA's shares; a packet of both kinds counts once. It is at most the service-before-funding limit. Other packets that return no share use up
-  `S`.
+- `p` counts the packets served for the SSA that may return none of its shares: those served before it was funded, and those on SURBs carrying an
+  earlier SSA's shares; a packet of both kinds counts once. It is at most `p_max`, the service-before-funding limit. Other packets that return no
+  share use up `S`.
 - `B` thus serves an SSA at most `E + S` packets, those before its funding included, so without fill the last `p - S` shares of the SSA may never be
   returned.
-- `A` SHOULD choose `surplus` so that an SSA still recovers with the probability it chose `surplus` for when its last `l - S` shares are not returned,
-  where `l` is the service-before-funding limit; with the RECOMMENDED `l = 0` any `surplus` does. `B` accepts any split of the quota (Section 2.3.7)
-  and does not check this.
+- `A` SHOULD choose `surplus` so that an SSA still reaches its target recovery probability when, besides its share loss, its last `p_max - S` shares
+  are not returned; any `surplus` does if `p_max <= S`, as with the RECOMMENDED `p_max = 0`. `B` does not check this; it accepts the advertised
+  `surplus` (Section 2.3.7).
 - `B` MAY terminate the Session when many SURBs without a share (Section 2.3.5) arrive while the front SSA is funded.
 
 `A` SHOULD apply the 3 s repeat grace of Section 2.3.8 and MAY apply the retransmission limit of Section 2.3.9 (8 per SSA).
