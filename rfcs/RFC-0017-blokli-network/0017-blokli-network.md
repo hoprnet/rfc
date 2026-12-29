@@ -268,6 +268,10 @@ without the parts that only serve anonymity.
 
 ### 4.10 Consumer rules
 
+How state travels (block updates, snapshots, requests and the directory) is separate from why a consumer accepts it. This section defines acceptance
+by a quorum of publisher signatures. A later version MAY add other acceptance rules, such as a proof of the state against a state root committed on a
+chain the consumer can verify, without changing the encoding, the digests or the messages that carry the state.
+
 Quorum:
 
 - A consumer sets `k >= 1`. It counts attestations per (publisher key, digest), never per message, and only from counting publishers.
@@ -417,6 +421,8 @@ Interoperability between implementations requires agreeing on a transport bindin
 - Indexers that serve network state while their own derivation catches up, and publish only once it matches the quorum.
 - Removing the remaining dependency on another source for balances and transaction counts.
 - Chunked snapshot transfers once the state grows.
+- Verifiable acceptance: accepting block updates, snapshots and Safe state through proofs against a committed state root, for example when HOPR's
+  contracts run on a rollup whose state the consumer can check, in place of or next to the publisher quorum.
 
 ## 12. References
 
